@@ -155,14 +155,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         merged.geminiAnalysisModel === 'gemini-2.5-pro-preview-03-25') {
         merged.geminiAnalysisModel = 'gemini-2.5-flash';
       }
-      // Live models - whitelist only known valid Live API models
+      // Live models - whitelist only current valid Live API models (deprecated ones auto-migrate to default)
       const validLiveModels = [
         'gemini-3.1-flash-live-preview',
         'gemini-live-2.5-flash-native-audio',
-        'gemini-2.5-flash-native-audio-preview-12-2025',
       ];
       if (!merged.geminiLiveModel || !validLiveModels.includes(merged.geminiLiveModel)) {
-        console.warn(`[AppContext] Invalid Live model "${merged.geminiLiveModel}", resetting to default.`);
+        console.warn(`[AppContext] Deprecated or invalid Live model "${merged.geminiLiveModel}", upgrading to default.`);
         merged.geminiLiveModel = 'gemini-3.1-flash-live-preview';
       }
       return merged;
