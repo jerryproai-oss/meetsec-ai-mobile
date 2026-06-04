@@ -11,6 +11,15 @@ import ChatView from './components/ChatView';
 import Sidebar from './components/Sidebar';
 import AssistantPanel from './components/AssistantPanel';
 
+const getModelDisplayName = (modelId: string): string => {
+  const map: Record<string, string> = {
+    'gemini-3.1-flash-live-preview': '3.1 Flash Live',
+    'gemini-live-2.5-flash-native-audio': '2.5 Flash Native Audio',
+    'gemini-2.5-flash-native-audio-preview-12-2025': '2.5 Flash Audio (舊版)',
+  };
+  return map[modelId] || modelId.toUpperCase().replace('GEMINI-', '').replace('-PREVIEW', '');
+};
+
 const AppLayout: React.FC = () => {
   const { isSidebarOpen, setSidebarOpen, settings, viewMode } = useApp();
 
@@ -68,7 +77,7 @@ const AppLayout: React.FC = () => {
           </div>
           <div className="text-xs text-zinc-600 font-mono flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-zinc-700"></span>
-            {settings.geminiLiveModel.toUpperCase().replace('GEMINI-', '').replace('-PREVIEW', '')}
+            {getModelDisplayName(settings.geminiLiveModel)}
           </div>
         </header>
         )}

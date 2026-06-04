@@ -49,17 +49,17 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
 
   // Helper: Try a specific key and model
   const executeTranscribe = async (key: string, model: string, retryCount = 0): Promise<string> => {
-    // 1. Convert File to Base64 (Only once effectively, but cheap to redo)
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        const base64 = result.split(',')[1];
-        resolve(base64);
+    
+    // MimeType Fallback
+    let mimeType = file.type;
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (!mimeType || mimeType === 'audio/x-m4a' || mimeType === '') {
+      const map: Record<string, string> = {
+        'mp3': 'audio/mp3', 'wav': 'audio/wav', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
+        'flac': 'audio/flac', 'ogg': 'audio/ogg', 'webm': 'audio/webm'
       };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
+      mimeType = map[ext || ''] || 'audio/mp3';
+    }
 
     const ai = new GoogleGenAI({ apiKey: key });
 
@@ -76,31 +76,80 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
       **CRITICAL RULES**: 
       1. Distinguish speakers (e.g., Speaker 1, Speaker 2) clearly.
       2. Format each turn exactly as: "[MM:SS] Speaker Name: Content".
-      3. **MANDATORY**: You MUST insert a double newline (\\n\\n) after every speaker's block of text so that each speaker gets their own distinct paragraph. 
+      3. **MANDATORY**: You MUST insert a double newline (\n\n) after every speaker's block of text so that each speaker gets their own distinct paragraph. 
       DO NOT output a single massive block of text.
     `;
 
-    // MimeType Fallback
-    let mimeType = file.type;
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!mimeType || mimeType === 'audio/x-m4a' || mimeType === '') {
-      const map: Record<string, string> = {
-        'mp3': 'audio/mp3', 'wav': 'audio/wav', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
-        'flac': 'audio/flac', 'ogg': 'audio/ogg', 'webm': 'audio/webm'
-      };
-      mimeType = map[ext || ''] || 'audio/mp3';
-    }
+    const INLINE_THRESHOLD = 15 * 1024 * 1024; // 15MB - safe for Base64 inline
 
-    console.log(`[Gemini Transcribe] ${file.name} (${mimeType}) Model: ${model} Key: ...${key.slice(-4)}`);
+    console.log(`[Gemini Transcribe] ${file.name} (${mimeType}, ${(file.size / 1024 / 1024).toFixed(1)}MB) Model: ${model} Key: ...${key.slice(-4)} Mode: ${file.size > INLINE_THRESHOLD ? 'File API' : 'Inline'}`);
 
     try {
+      let contentParts: any[];
+
+      if (file.size <= INLINE_THRESHOLD) {
+        // --- Small file: Inline Base64 (fast, no extra upload step) ---
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = reader.result as string;
+            const base64 = result.split(',')[1];
+            resolve(base64);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+
+        contentParts = [
+          { inlineData: { mimeType, data: base64Data } },
+          { text: systemPrompt }
+        ];
+      } else {
+        // --- Large file: Upload via Gemini File API ---
+        console.log(`[Gemini File API] Uploading ${file.name} (${(file.size / 1024 / 1024).toFixed(1)}MB)...`);
+
+        const uploadResult = await ai.files.upload({
+          file: file,
+          config: { mimeType: mimeType }
+        });
+
+        const fileUri = uploadResult.uri;
+        if (!fileUri) {
+          throw new Error("Gemini File API 上傳失敗：未取得 file URI");
+        }
+
+        // Wait for file to be processed (ACTIVE state)
+        let fileState = uploadResult.state;
+        let fileName = uploadResult.name;
+        let waitAttempts = 0;
+        const MAX_WAIT = 60; // Max 60 attempts (about 2 minutes)
+
+        while (fileState === 'PROCESSING' && waitAttempts < MAX_WAIT) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          waitAttempts++;
+          if (fileName) {
+            const status = await ai.files.get({ name: fileName });
+            fileState = status.state;
+            console.log(`[Gemini File API] Processing... (${waitAttempts}/${MAX_WAIT}) State: ${fileState}`);
+          }
+        }
+
+        if (fileState !== 'ACTIVE') {
+          throw new Error(`Gemini File API 檔案處理逾時或失敗 (State: ${fileState})。請稍後重試。`);
+        }
+
+        console.log(`[Gemini File API] File ready: ${fileUri}`);
+
+        contentParts = [
+          { fileData: { mimeType, fileUri } },
+          { text: systemPrompt }
+        ];
+      }
+
       const response = await ai.models.generateContent({
         model: model,
         contents: {
-          parts: [
-            { inlineData: { mimeType, data: base64Data } },
-            { text: systemPrompt }
-          ]
+          parts: contentParts
         }
       });
       return response.text || "無法識別音訊內容 (Gemini returned empty).";

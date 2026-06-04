@@ -273,10 +273,10 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return;
     }
 
-    // File size limit (15MB) — Gemini inline data max ~20MB, Base64 adds ~33% overhead
-    const MAX_AUDIO_SIZE = 15 * 1024 * 1024;
+    // File size limit (100MB) — Files ≤15MB use inline Base64, >15MB use Gemini File API (up to 2GB)
+    const MAX_AUDIO_SIZE = 100 * 1024 * 1024;
     if (file.size > MAX_AUDIO_SIZE) {
-      setError(`音檔過大 (${(file.size / 1024 / 1024).toFixed(1)}MB)，請上傳小於 15MB 的音檔。建議使用 MP3 或 AAC 等壓縮格式。`);
+      setError(`音檔過大 (${(file.size / 1024 / 1024).toFixed(1)}MB)，請上傳小於 100MB 的音檔。建議使用 MP3 或 AAC 等壓縮格式。`);
       return;
     }
 

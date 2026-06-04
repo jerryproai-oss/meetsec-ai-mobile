@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAudioRecorder, AudioFormat } from '../hooks/useAudioRecorder';
 import { useApp } from '../contexts/AppContext';
+import { useWakeLock } from '../hooks/useWakeLock';
 
 // --- Sub-Component: Recorder Tab ---
 const RecorderTab: React.FC = () => {
     const { settings } = useApp();
+    const { requestWakeLock, releaseWakeLock } = useWakeLock();
     const {
         isRecording,
         duration,
@@ -203,11 +205,11 @@ const RecorderTab: React.FC = () => {
 
                 <div className="flex items-center gap-6">
                     {!isRecording ? (
-                        <button onClick={() => startRecording(selectedMicId, selectedFormat)} className="w-16 h-16 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-500/20 transition-all hover:scale-105 active:scale-95" title="開始錄音">
+                        <button onClick={() => { requestWakeLock(); startRecording(selectedMicId, selectedFormat); }} className="w-16 h-16 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-500/20 transition-all hover:scale-105 active:scale-95" title="開始錄音">
                             <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /></svg>
                         </button>
                     ) : (
-                        <button onClick={stopRecording} className="w-16 h-16 rounded-full bg-zinc-800 border-2 border-red-500 text-red-500 flex items-center justify-center shadow-lg transition-all hover:scale-105 active:scale-95" title="停止錄音">
+                        <button onClick={() => { releaseWakeLock(); stopRecording(); }} className="w-16 h-16 rounded-full bg-zinc-800 border-2 border-red-500 text-red-500 flex items-center justify-center shadow-lg transition-all hover:scale-105 active:scale-95" title="停止錄音">
                             <div className="w-6 h-6 bg-current rounded-sm" />
                         </button>
                     )}
