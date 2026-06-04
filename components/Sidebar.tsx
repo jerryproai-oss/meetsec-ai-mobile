@@ -505,36 +505,30 @@ const Sidebar: React.FC = () => {
                                         <div className="space-y-3">
                                             <label className="text-[0.85em] font-semibold text-zinc-400 uppercase tracking-wider">外觀主題 (Theme)</label>
                                             
-                                            {/* Top Theme Quick Buttons */}
-                                            <div className="grid grid-cols-2 gap-2 mb-4">
-                                                <button 
-                                                    onClick={() => updateSettings({ themeMode: 'system' })} 
-                                                    className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${settings.themeMode === 'system' ? 'border-primary bg-primary/10 text-white' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:bg-zinc-800'}`}
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-                                                    <span className="text-xs">系統自動 (System)</span>
-                                                </button>
-                                                <button 
-                                                    onClick={() => { updateSettings({ themeMode: 'preset', themePreset: 'dark' }); }} 
-                                                    className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${settings.themeMode === 'preset' && settings.themePreset === 'dark' ? 'border-blue-500 bg-blue-500/10 text-white' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:bg-zinc-800'}`}
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
-                                                    <span className="text-xs">經典暗色 (Dark)</span>
-                                                </button>
-                                                <button 
-                                                    onClick={() => { updateSettings({ themeMode: 'preset', themePreset: 'black' }); }} 
-                                                    className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${settings.themeMode === 'preset' && settings.themePreset === 'black' ? 'border-zinc-500 bg-black text-white shadow-inner' : 'border-black bg-black text-zinc-500 hover:border-zinc-800'}`}
-                                                >
-                                                    <div className="w-5 h-5 rounded-full bg-black border border-zinc-700"></div>
-                                                    <span className="text-xs">曜石純黑 (Black)</span>
-                                                </button>
-                                                <button 
-                                                    onClick={() => { updateSettings({ themeMode: 'preset', themePreset: 'ocean' }); }} 
-                                                    className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${settings.themeMode === 'preset' && settings.themePreset === 'ocean' ? 'border-teal-500 bg-teal-500/10 text-teal-400 shadow-inner' : 'border-zinc-800 bg-[#0B132B] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'}`}
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-                                                    <span className="text-xs">深海湛藍 (Ocean)</span>
-                                                </button>
+                                            {/* System Auto Button */}
+                                            <button 
+                                                onClick={() => updateSettings({ themeMode: 'system' })} 
+                                                className={`w-full p-2.5 rounded-lg border flex items-center justify-center gap-2 transition-all ${settings.themeMode === 'system' ? 'border-primary bg-primary/10 text-white' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:bg-zinc-800'}`}
+                                            >
+                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                                                <span className="text-xs">系統自動 (System)</span>
+                                            </button>
+
+                                            {/* Theme Preset Grid */}
+                                            <div className="grid grid-cols-2 gap-2">
+                                                {(Object.entries(THEME_PRESETS) as [ThemePreset, typeof THEME_PRESETS[ThemePreset]][]).map(([key, preset]) => (
+                                                    <button
+                                                        key={key}
+                                                        onClick={() => updateSettings({ themeMode: 'preset', themePreset: key })}
+                                                        className={`p-2 rounded-lg border flex items-center gap-2 transition-all ${settings.themeMode === 'preset' && settings.themePreset === key ? 'border-primary bg-primary/10 text-white ring-1 ring-primary/30' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:bg-zinc-800 hover:border-zinc-600'}`}
+                                                    >
+                                                        <div className="flex gap-0.5 shrink-0">
+                                                            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: preset.colors.primary }} />
+                                                            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: preset.colors.secondary }} />
+                                                        </div>
+                                                        <span className="text-xs truncate">{preset.name.split(' (')[0]}</span>
+                                                    </button>
+                                                ))}
                                             </div>
 
                                             {/* Typography Settings integrated with Colors */}

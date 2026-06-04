@@ -39,23 +39,39 @@ const hexToRgb = (hex: string): string => {
     : '113 113 122';
 };
 
-// Theme Presets Definition — WCAG AA verified (contrast ≥ 4.5:1)
+// Theme Presets — Curated palettes inspired by Coolors, Happy Hues, and Nippon Colors
 export const THEME_PRESETS: Record<ThemePreset, { name: string, colors: AppSettings['customColors'] }> = {
   dark: {
     name: '經典暗色 (Classic Dark)',
-    colors: { background: '#0D1117', surface: '#161B22', primary: '#58A6FF', secondary: '#BC8CFF', text: '#E6EDF3', icon: '#8B949E' }
+    colors: { background: '#0F1219', surface: '#1A1D27', primary: '#6C9FFF', secondary: '#B794F6', text: '#E8ECF4', icon: '#6E7A8A' }
   },
   black: {
-    name: '曜石純黑 (Obsidian Black)',
-    colors: { background: '#000000', surface: '#111111', primary: '#58A6FF', secondary: '#8B949E', text: '#F0F0F0', icon: '#9E9E9E' }
+    name: '曜石純黑 (Obsidian)',
+    colors: { background: '#000000', surface: '#0A0A0A', primary: '#60A5FA', secondary: '#A78BFA', text: '#F5F5F5', icon: '#525252' }
   },
   ocean: {
-    name: '深海湛藍 (Midnight Blue)',
-    colors: { background: '#0A1628', surface: '#12284A', primary: '#5EEAD4', secondary: '#F471B5', text: '#E8EDF2', icon: '#7C9CBF' }
+    name: '深海湛藍 (Deep Ocean)',
+    colors: { background: '#0B1622', surface: '#132238', primary: '#34D399', secondary: '#F472B6', text: '#E2E8F0', icon: '#64748B' }
   },
   light: {
     name: '霧白輕盈 (Mist Light)',
-    colors: { background: '#FAFAFA', surface: '#FFFFFF', primary: '#2563EB', secondary: '#6366F1', text: '#1A1A1A', icon: '#6B7280' }
+    colors: { background: '#F8FAFC', surface: '#FFFFFF', primary: '#3B82F6', secondary: '#8B5CF6', text: '#0F172A', icon: '#64748B' }
+  },
+  aurora: {
+    name: '極光幻彩 (Aurora)',
+    colors: { background: '#0C1222', surface: '#141E33', primary: '#22D3EE', secondary: '#A78BFA', text: '#E0F2FE', icon: '#5B7A9D' }
+  },
+  sakura: {
+    name: '櫻花和風 (Sakura)',
+    colors: { background: '#1A1018', surface: '#261A24', primary: '#F9A8D4', secondary: '#FDE68A', text: '#FDF2F8', icon: '#9D7A8A' }
+  },
+  ember: {
+    name: '琥珀暖光 (Ember)',
+    colors: { background: '#1A1008', surface: '#271C10', primary: '#F59E0B', secondary: '#EF4444', text: '#FEF3C7', icon: '#92734A' }
+  },
+  twilight: {
+    name: '暮光靛紫 (Twilight)',
+    colors: { background: '#0E0A1A', surface: '#1A1332', primary: '#C084FC', secondary: '#38BDF8', text: '#EDE9FE', icon: '#7C6A9B' }
   }
 };
 

@@ -29,7 +29,7 @@ export interface MeetingSession {
 
 export type LLMProvider = 'gemini' | 'openrouter' | 'custom' | 'openai';
 
-export type ThemePreset = 'dark' | 'black' | 'ocean' | 'light';
+export type ThemePreset = 'dark' | 'black' | 'ocean' | 'light' | 'aurora' | 'sakura' | 'ember' | 'twilight';
 
 export interface PresetCommand {
   id: string;
