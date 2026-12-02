@@ -413,7 +413,7 @@ const ChatView: React.FC = () => {
         try {
             const loc = await detectCurrentLocation();
             setUserLocation(loc);
-            setManualLocationInput(loc.label);
+            setManualLocationInput('');
             await syncLocationToLiveSession(loc);
         } catch (err: any) {
             setLocationError(err?.message || '無法取得目前位置');
@@ -1028,7 +1028,7 @@ const ChatView: React.FC = () => {
                                 setShowLocationPanel(!showLocationPanel);
                                 setShowMemoryPanel(false);
                                 setShowVoicePanel(false);
-                                if (!manualLocationInput && userLocation?.label) {
+                                if (!manualLocationInput && userLocation?.source === 'manual' && userLocation.label) {
                                     setManualLocationInput(userLocation.label);
                                 }
                             }}
@@ -1357,16 +1357,23 @@ const ChatView: React.FC = () => {
                             )}
                         </div>
                         {userLocation && (
-                            <div className="text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
-                                <span className="truncate">
-                                    目前位置：<strong>{userLocation.label}</strong>
-                                    {userLocation.latitude !== undefined && userLocation.longitude !== undefined
-                                        ? ` (${userLocation.latitude.toFixed(3)}, ${userLocation.longitude.toFixed(3)})`
-                                        : ''}
-                                </span>
-                                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
-                                    {userLocation.source === 'gps' ? 'GPS' : '手動'}
-                                </span>
+                            <div className="space-y-1.5">
+                                <div className="text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                    <span className="truncate">
+                                        目前位置：<strong>{userLocation.label}</strong>
+                                        {userLocation.latitude !== undefined && userLocation.longitude !== undefined
+                                            ? ` (${userLocation.latitude.toFixed(3)}, ${userLocation.longitude.toFixed(3)})`
+                                            : ''}
+                                    </span>
+                                    <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
+                                        {userLocation.source === 'gps' ? 'GPS/網路' : '手動'}
+                                    </span>
+                                </div>
+                                {userLocation.source === 'gps' && userLocation.accuracy !== undefined && userLocation.accuracy > 5000 && (
+                                    <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed px-0.5">
+                                        ⚠️ 瀏覽器回傳誤差約 {(userLocation.accuracy / 1000).toFixed(1)} 公里（桌機無 GPS 或使用 VPN／代理／公司網路 IP 時常會偏移至機房所在地）。建議直接在下方輸入實際地區（如「桃園市桃園區」）並點「套用」。
+                                    </p>
+                                )}
                             </div>
                         )}
                         <div className="flex flex-col sm:flex-row gap-2">
@@ -1383,7 +1390,7 @@ const ChatView: React.FC = () => {
                                     type="text"
                                     value={manualLocationInput}
                                     onChange={(e) => setManualLocationInput(e.target.value)}
-                                    placeholder="或手動輸入地點（如：台北市信義區）"
+                                    placeholder="手動輸入地點（如：桃園市桃園區）"
                                     className="flex-1 min-w-0 bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-purple-500 placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
                                 />
                                 <button
