@@ -104,7 +104,7 @@ ${locationSection}
 };
 
 const ChatView: React.FC = () => {
-    const { settings } = useApp();
+    const { settings, isSidebarOpen } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState('');
@@ -750,7 +750,7 @@ const ChatView: React.FC = () => {
             </div>
 
             {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md pl-14 md:pl-4">
+            <div className={`shrink-0 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md pl-16 ${isSidebarOpen ? 'lg:pl-6' : ''}`}>
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <div className={`w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center shadow-lg text-lg ${isActive ? 'shadow-purple-500/50 animate-pulse' : 'shadow-purple-500/30'}`}>

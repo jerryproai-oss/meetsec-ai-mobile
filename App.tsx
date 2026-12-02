@@ -47,9 +47,9 @@ const AppLayout: React.FC = () => {
       {/* 1. History & Settings Sidebar */}
       <Sidebar />
 
-      {/* Sidebar Toggle for when it is closed (Desktop/Mobile) */}
+      {/* Sidebar Toggle for when it is closed (Desktop/Tablet/Mobile) */}
       {!isSidebarOpen && (
-        <div className="absolute top-3 left-3 z-50">
+        <div className="fixed lg:absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 z-50">
           <button
             onClick={() => setSidebarOpen(true)}
             aria-label="開啟側邊選單"
@@ -73,12 +73,12 @@ const AppLayout: React.FC = () => {
 
         {/* Header/Status Bar - Hidden in chat mode for immersion */}
         {viewMode !== 'chat' && (
-        <header className="flex items-center justify-between px-6 py-3 border-b border-zinc-200/80 dark:border-zinc-800/70 bg-surface/65 backdrop-blur-md z-10 shrink-0 pl-16 md:pl-6">
-          <div className="flex items-center gap-2.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" aria-hidden="true"></span>
-            <span className="text-xs font-mono font-medium text-zinc-700 dark:text-zinc-300 tracking-wide">系統就緒 · {settings.appName}</span>
+        <header className={`flex items-center justify-between gap-2 px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-zinc-200/80 dark:border-zinc-800/70 bg-surface/65 backdrop-blur-md z-10 shrink-0 pl-16 ${isSidebarOpen ? 'lg:pl-6' : ''}`}>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)] shrink-0" aria-hidden="true"></span>
+            <span className="text-xs font-mono font-medium text-zinc-700 dark:text-zinc-300 tracking-wide truncate">系統就緒 · {settings.appName}</span>
           </div>
-          <div className="text-xs text-zinc-700 dark:text-zinc-300 font-mono flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700/70">
+          <div className="text-xs text-zinc-700 dark:text-zinc-300 font-mono flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700/70 shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true"></span>
             <span>{getModelDisplayName(settings.geminiLiveModel)}</span>
           </div>
@@ -130,7 +130,7 @@ const AppLayout: React.FC = () => {
       {viewMode === 'meeting' && (
         <div className={`
              md:flex md:static md:z-auto md:bg-transparent
-             ${isMobileAssistantOpen ? 'fixed inset-0 z-40 bg-background flex flex-col' : 'hidden'}
+             ${isMobileAssistantOpen ? 'fixed top-0 left-0 right-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:inset-auto z-40 bg-background flex flex-col' : 'hidden'}
          `}>
           <AssistantPanel />
         </div>
@@ -138,7 +138,7 @@ const AppLayout: React.FC = () => {
 
       {/* Mobile Bottom Navigation Bar (Visible ONLY on Mobile + Meeting Mode) */}
       {viewMode === 'meeting' && (
-        <nav aria-label="行動版檢視切換" className="md:hidden fixed bottom-0 left-0 w-full z-[100] bg-surface/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 pb-6 pt-1">
+        <nav aria-label="行動版檢視切換" className="md:hidden fixed bottom-0 left-0 w-full z-[100] bg-surface/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
           <div className="flex items-center p-2 gap-2">
             <button
               onClick={() => setIsMobileAssistantOpen(false)}

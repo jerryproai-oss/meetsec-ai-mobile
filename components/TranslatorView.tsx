@@ -575,7 +575,7 @@ const TranslatorView: React.FC = () => {
             </div>
 
             {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md pl-14 md:pl-4">
+            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md">
                 <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-3">
                         <div className={`p-2 rounded-xl ${isConnected ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'}`}>

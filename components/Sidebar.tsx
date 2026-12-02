@@ -112,8 +112,9 @@ const Sidebar: React.FC = () => {
     useEffect(() => {
         const handleMouseMove = (e: MouseEvent) => {
             if (!resizingRef.current) return;
-            // Limit width between 200px and 600px
-            const newWidth = Math.max(200, Math.min(600, e.clientX));
+            // Limit width between 220px and 480px (and max 35% of viewport so center stage stays roomy)
+            const maxAllowed = Math.min(480, Math.floor(window.innerWidth * 0.35));
+            const newWidth = Math.max(220, Math.min(maxAllowed, e.clientX));
             setWidth(newWidth);
         };
 
@@ -247,6 +248,13 @@ const Sidebar: React.FC = () => {
         });
     };
 
+    const handleSelectMode = (mode: 'meeting' | 'recording' | 'translator' | 'chat') => {
+        setViewMode(mode);
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+            setSidebarOpen(false);
+        }
+    };
+
     if (!isSidebarOpen) return null;
 
     // Ensure settings.customColors exists
@@ -259,9 +267,9 @@ const Sidebar: React.FC = () => {
 
     return (
         <>
-            {/* Mobile Backdrop */}
+            {/* Mobile & Tablet Backdrop */}
             <div
-                className="md:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm transition-opacity"
+                className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm transition-opacity"
                 onClick={() => setSidebarOpen(false)}
             />
 
@@ -269,29 +277,28 @@ const Sidebar: React.FC = () => {
                 ref={sidebarRef}
                 className={`
                     glass
-                    fixed bottom-0 left-0 w-full h-[95dvh] rounded-t-2xl z-[200] transition-transform duration-300 transform translate-y-0
-                    md:relative md:translate-y-0 md:h-full md:w-auto md:rounded-none md:border-r md:border-zinc-200 dark:md:border-white/10
-                    flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.35)] md:shadow-none
+                    fixed bottom-0 left-0 w-full h-[92dvh] rounded-t-2xl z-[200] transition-transform duration-300 transform translate-y-0
+                    sm:top-0 sm:bottom-0 sm:h-full sm:w-[340px] sm:rounded-none sm:rounded-r-2xl
+                    lg:relative lg:translate-y-0 lg:h-full lg:w-[var(--sidebar-w)] lg:rounded-none lg:border-r lg:border-zinc-200 dark:lg:border-white/10
+                    flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.35)] lg:shadow-none
                 `}
-                style={{
-                    width: window.innerWidth >= 768 ? width : '100%'
-                }}
+                style={{ '--sidebar-w': `${width}px` } as React.CSSProperties}
             >
 
 
                 {/* Desktop Drag Handle */}
                 <div
-                    className="hidden md:block absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-primary/50 z-50 transition-colors"
+                    className="hidden lg:block absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-primary/50 z-50 transition-colors"
                     onMouseDown={startResizing}
                 />
 
                 {/* Mobile Drag Indicator */}
-                <div className="md:hidden w-full flex justify-center pt-3 pb-1 shrink-0" onClick={() => setSidebarOpen(false)}>
+                <div className="sm:hidden w-full flex justify-center pt-3 pb-1 shrink-0" onClick={() => setSidebarOpen(false)}>
                     <div className="w-12 h-1.5 rounded-full bg-zinc-400/60 dark:bg-zinc-600/60"></div>
                 </div>
 
                 {/* Header */}
-                <div className="p-4 pt-2 border-b border-zinc-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+                <div className="p-4 pt-2 sm:pt-[max(1rem,env(safe-area-inset-top))] border-b border-zinc-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-500/20 ring-1 ring-white/15 shrink-0">
                             <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -302,7 +309,7 @@ const Sidebar: React.FC = () => {
                         </div>
                         <h1 className="font-bold text-xl tracking-tight text-content truncate flex-1">{settings.appName}</h1>
                     </div>
-                    <button onClick={() => setSidebarOpen(false)} aria-label="關閉側邊欄" className="md:hidden p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-content rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-800">
+                    <button onClick={() => setSidebarOpen(false)} aria-label="收合側邊選單" title="收合側邊選單" className="p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-content rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors">
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                     </button>
                 </div>
@@ -336,7 +343,7 @@ const Sidebar: React.FC = () => {
                             <div className="space-y-3 animate-fade-in-right">
                                 <label className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider px-1 block">選擇模式</label>
                                 <button
-                                    onClick={() => setViewMode('meeting')}
+                                    onClick={() => handleSelectMode('meeting')}
                                     className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'meeting' ? 'bg-blue-600/15 border-blue-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'meeting' && <div className="absolute inset-0 bg-gradient-to-r from-blue-600/10 to-transparent pointer-events-none" />}
@@ -351,7 +358,7 @@ const Sidebar: React.FC = () => {
                                 </button>
 
                                 <button
-                                    onClick={() => setViewMode('recording')}
+                                    onClick={() => handleSelectMode('recording')}
                                     className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'recording' ? 'bg-red-600/15 border-red-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'recording' && <div className="absolute inset-0 bg-gradient-to-r from-red-600/10 to-transparent pointer-events-none" />}
@@ -366,7 +373,7 @@ const Sidebar: React.FC = () => {
                                 </button>
 
                                 <button
-                                    onClick={() => setViewMode('translator')}
+                                    onClick={() => handleSelectMode('translator')}
                                     className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'translator' ? 'bg-emerald-600/15 border-emerald-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'translator' && <div className="absolute inset-0 bg-gradient-to-r from-emerald-600/10 to-transparent pointer-events-none" />}
@@ -381,7 +388,7 @@ const Sidebar: React.FC = () => {
                                 </button>
 
                                 <button
-                                    onClick={() => setViewMode('chat')}
+                                    onClick={() => handleSelectMode('chat')}
                                     className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'chat' ? 'bg-purple-600/15 border-purple-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'chat' && <div className="absolute inset-0 bg-gradient-to-r from-purple-600/10 to-transparent pointer-events-none" />}

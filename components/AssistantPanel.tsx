@@ -114,7 +114,8 @@ const AssistantPanel: React.FC = () => {
     useEffect(() => {
         const handleMouseMove = (e: MouseEvent) => {
             if (!resizingRef.current) return;
-            const newWidth = Math.max(250, Math.min(800, window.innerWidth - e.clientX));
+            const maxAllowed = Math.min(600, Math.floor(window.innerWidth * 0.45));
+            const newWidth = Math.max(260, Math.min(maxAllowed, window.innerWidth - e.clientX));
             setWidth(newWidth);
         };
 
@@ -362,14 +363,14 @@ const AssistantPanel: React.FC = () => {
 
     return (
         <div
-            className="h-full border-l border-zinc-800 bg-surface flex flex-col z-20 shadow-2xl relative w-full md:w-auto"
+            className="h-full border-l border-zinc-200 dark:border-zinc-800 bg-surface flex flex-col z-20 shadow-2xl relative w-full md:w-[clamp(280px,38vw,384px)] lg:w-[var(--assistant-w)] shrink-0"
             style={{
-                width: window.innerWidth < 768 ? '100%' : width,
+                '--assistant-w': `${width}px`,
                 transition: isResizing ? 'none' : 'width 0.3s ease'
-            }}
+            } as React.CSSProperties}
         >
             <div
-                className="absolute left-0 top-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 z-50 transition-colors"
+                className="hidden lg:block absolute left-0 top-0 w-1 h-full cursor-col-resize hover:bg-primary/50 z-50 transition-colors"
                 onMouseDown={startResizing}
             />
 

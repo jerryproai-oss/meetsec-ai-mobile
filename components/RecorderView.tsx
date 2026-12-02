@@ -192,7 +192,7 @@ const RecorderTab: React.FC = () => {
 
             {/* Controls */}
             <div className="flex flex-col items-center gap-6 w-full max-w-md">
-                <div className="flex items-center gap-3 w-full justify-center">
+                <div className="flex flex-wrap items-center gap-3 w-full justify-center">
                     <select
                         value={selectedFormat}
                         onChange={(e) => setSelectedFormat(e.target.value as AudioFormat)}
@@ -210,7 +210,7 @@ const RecorderTab: React.FC = () => {
                         onChange={(e) => setSelectedMicId(e.target.value)}
                         disabled={isRecording}
                         aria-label="選擇麥克風"
-                        className="bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-content focus:border-primary outline-none disabled:opacity-50 max-w-[220px]"
+                        className="bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-content focus:border-primary outline-none disabled:opacity-50 max-w-[220px] min-w-0"
                     >
                         <option value="">預設麥克風</option>
                         {audioDevices.map(device => (
@@ -348,7 +348,7 @@ const RecorderTab: React.FC = () => {
 const RecorderView: React.FC = () => {
     return (
         <div className="flex flex-col h-full bg-background">
-            <div className="flex flex-col items-center pt-8 pb-4 bg-surface/75 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/70 pl-14 md:pl-0">
+            <div className="flex flex-col items-center text-center px-4 sm:px-6 pt-5 sm:pt-7 pb-4 bg-surface/75 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/70">
                 <h2 className="text-2xl font-bold text-content mb-1.5 tracking-tight">獨立錄音室</h2>
                 <p className="text-zinc-600 dark:text-zinc-400 text-xs">高品質音訊錄製 · 無 AI 介入 · 本地儲存</p>
             </div>

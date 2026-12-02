@@ -217,7 +217,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
 
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('home');
-  const [isSidebarOpen, setSidebarOpen] = useState(true);
+  const [isSidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
   const [viewMode, setViewMode] = useState<'meeting' | 'recording' | 'translator' | 'chat'>('meeting');
 
   useEffect(() => {
