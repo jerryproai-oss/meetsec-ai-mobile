@@ -1,6 +1,7 @@
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, AudioMixer, encodeWAV, downsampleBuffer } from '../utils/audioUtils';
 import { ConnectionState } from '../types';
+import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 
 interface GeminiLiveOptions {
   apiKey: string;
@@ -45,6 +46,12 @@ export class GeminiLiveService {
   private currentOptions: GeminiLiveOptions | null = null;
   private reconnectTimeoutId: any = null;
   private connectionStartTime = 0;
+  private setupCompleted = false;
+  private modelCandidates: string[] = [];
+  private candidateIndex = 0;
+  private apiKeys: string[] = [];
+  private keyIndex = 0;
+  private lastCloseReason = '';
 
   private currentInputTranscription = '';
   private currentOutputTranscription = '';
@@ -92,7 +99,7 @@ export class GeminiLiveService {
         const silence = new Float32Array(160); // 10ms at 16kHz
         const pcmBlob = createPcmBlob(silence);
         // Don't await this, just fire and forget to wake up the socket
-        this.currentSession.sendRealtimeInput({ media: pcmBlob });
+        this.currentSession.sendRealtimeInput({ audio: pcmBlob });
       } catch (e) {
         console.warn("Failed to send silence trigger", e);
       }
@@ -106,20 +113,38 @@ export class GeminiLiveService {
     }
   }
 
-  async connect(options: GeminiLiveOptions) {
+  async connect(options: GeminiLiveOptions, isRetry = false) {
     this.currentOptions = options;
     this.isUserInitiatedStop = false; // Reset flag on new connection
+    this.setupCompleted = false;
+
+    if (!isRetry) {
+      this.apiKeys = parseApiKeys(options.apiKey);
+      this.keyIndex = 0;
+      this.modelCandidates = getLiveModelCandidates(options.model);
+      this.candidateIndex = 0;
+      this.lastCloseReason = '';
+    }
+
+    if (this.apiKeys.length === 0) {
+      options.onStateChange(ConnectionState.ERROR);
+      options.onError("請先輸入有效的 Gemini API Key");
+      return;
+    }
 
     if (this.active) return;
 
+    const activeKey = this.apiKeys[this.keyIndex] || this.apiKeys[0];
+    const activeModel = this.modelCandidates[this.candidateIndex] || options.model;
+
     try {
-      if (this.retryCount === 0) {
+      if (this.retryCount === 0 && this.candidateIndex === 0 && this.keyIndex === 0) {
         options.onStateChange(ConnectionState.CONNECTING);
       } else {
         options.onStateChange(ConnectionState.RECONNECTING);
       }
 
-      this.ai = new GoogleGenAI({ apiKey: options.apiKey });
+      this.ai = new GoogleGenAI({ apiKey: activeKey, apiVersion: 'v1beta' });
 
       // Reuse existing AudioContext if available (crucial for retries outside user gesture)
       if (!this.audioContext || this.audioContext.state === 'closed') {
@@ -262,7 +287,7 @@ export class GeminiLiveService {
       };
 
       const sessionPromise = this.ai.live.connect({
-        model: options.model,
+        model: activeModel,
         config: config,
         callbacks: {
           onopen: async () => {
@@ -271,7 +296,7 @@ export class GeminiLiveService {
             this.connectionStartTime = Date.now();
             try {
               this.currentSession = await sessionPromise;
-              console.log("[GeminiLive] Session established:", this.currentSession);
+              console.log(`[GeminiLive] Session opened (${activeModel})`);
             } catch (e) {
               console.error("[GeminiLive] Failed to capturing session object:", e);
             }
@@ -282,18 +307,22 @@ export class GeminiLiveService {
             }
           },
           onmessage: async (message: LiveServerMessage) => {
+            if (message.setupComplete) {
+              this.setupCompleted = true;
+            }
             this.handleMessage(message, options);
           },
           onclose: (e: CloseEvent) => {
-            // Log close event details for debugging
-            console.warn(`[GeminiLive] WebSocket closed. Code: ${e.code}, Reason: "${e.reason}", WasClean: ${e.wasClean}`);
+            console.warn(`[GeminiLive] WebSocket closed (${activeModel}). Code: ${e.code}, Reason: "${e.reason}", WasClean: ${e.wasClean}`);
             this.active = false;
-            // Only reset retry count if the session lasted longer than 5 seconds (stable connection)
             if (Date.now() - this.connectionStartTime > 5000) {
               this.retryCount = 0;
             }
 
             if (!this.isUserInitiatedStop) {
+              if (e.reason || e.code !== 1000) {
+                this.lastCloseReason = e.reason ? `${e.reason} (Code ${e.code})` : `Code ${e.code}`;
+              }
               this.handleUnexpectedDisconnect();
             } else {
               options.onStateChange(ConnectionState.DISCONNECTED);
@@ -302,9 +331,15 @@ export class GeminiLiveService {
           },
           onerror: (err: any) => {
             const errMsg = err?.message || err?.toString() || JSON.stringify(err) || 'Unknown WebSocket error';
-            console.error('[GeminiLive] WebSocket error:', errMsg, err);
+            console.error(`[GeminiLive] WebSocket error (${activeModel}):`, errMsg, err);
+            this.lastCloseReason = errMsg;
+            if (!this.setupCompleted) {
+              this.active = false;
+              this.handleUnexpectedDisconnect();
+              return;
+            }
             options.onStateChange(ConnectionState.ERROR);
-            options.onError(`WebSocket 錯誤: ${errMsg}`);
+            options.onError(`WebSocket 錯誤 (${activeModel}): ${errMsg}`);
             this.stop();
           }
         }
@@ -355,7 +390,7 @@ export class GeminiLiveService {
       const pcmBlob = createPcmBlob(processedData);
       sessionPromise.then((session) => {
         if (this.active) {
-          session.sendRealtimeInput({ media: pcmBlob });
+          session.sendRealtimeInput({ audio: pcmBlob });
         }
       });
     };
@@ -460,6 +495,11 @@ export class GeminiLiveService {
       this.reconnectTimeoutId = null;
     }
 
+    try {
+      this.currentSession?.close?.();
+    } catch { }
+    this.currentSession = null;
+
     if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
       this.mediaRecorder.stop();
     }
@@ -483,6 +523,37 @@ export class GeminiLiveService {
   private async handleUnexpectedDisconnect() {
     if (!this.currentOptions) return;
 
+    // If handshake failed before setupComplete, immediately try next fallback model or API key
+    if (!this.setupCompleted) {
+      if (this.candidateIndex + 1 < this.modelCandidates.length) {
+        this.candidateIndex++;
+        const nextModel = this.modelCandidates[this.candidateIndex];
+        console.warn(`[GeminiLive] Setup failed (${this.lastCloseReason}). Trying fallback Live model: ${nextModel}`);
+        this.currentOptions.onStateChange(ConnectionState.RECONNECTING);
+        await this.stopInternalForRetry();
+        await this.connect(this.currentOptions, true);
+        return;
+      }
+
+      if (this.keyIndex + 1 < this.apiKeys.length) {
+        this.keyIndex++;
+        this.candidateIndex = 0;
+        console.warn(`[GeminiLive] All Live models failed on key #${this.keyIndex}. Trying next API key...`);
+        this.currentOptions.onStateChange(ConnectionState.RECONNECTING);
+        await this.stopInternalForRetry();
+        await this.connect(this.currentOptions, true);
+        return;
+      }
+
+      const failedModel = this.modelCandidates[this.candidateIndex] || this.currentOptions.model;
+      this.currentOptions.onStateChange(ConnectionState.ERROR);
+      this.currentOptions.onError(
+        `即時語音模型無法連線 (${failedModel})：${this.lastCloseReason || '伺服器拒絕連線'}。請檢查 API Key 配額或於設定中切換「即時語音模型」。`
+      );
+      await this.stop();
+      return;
+    }
+
     if (this.retryCount < this.maxRetries) {
       this.retryCount++;
       const delay = Math.pow(2, this.retryCount) * 1000; // Exponential backoff: 2s, 4s, 8s
@@ -493,13 +564,14 @@ export class GeminiLiveService {
       this.reconnectTimeoutId = setTimeout(async () => {
         await this.stopInternalForRetry();
         if (this.currentOptions) {
-          await this.connect(this.currentOptions);
+          await this.connect(this.currentOptions, true);
         }
       }, delay);
     } else {
-      console.error('Max retries reached. Last model used:', this.currentOptions.model);
+      const lastModel = this.modelCandidates[this.candidateIndex] || this.currentOptions.model;
+      console.error('Max retries reached. Last model used:', lastModel);
       this.currentOptions.onStateChange(ConnectionState.DISCONNECTED);
-      this.currentOptions.onError(`連線失敗（模型: ${this.currentOptions.model}）：已達最大重試次數。請確認 API Key 是否有效、模型名稱是否正確，并查看瀏覽器 F12 Console 的詳細錯誤。`);
+      this.currentOptions.onError(`連線中斷 (${lastModel})：${this.lastCloseReason || '已達最大重試次數'}。`);
       this.stop();
     }
   }
@@ -507,6 +579,10 @@ export class GeminiLiveService {
   private async stopInternalForRetry() {
     // Helper to clean up previous session resources without resetting flags like retryCount
     this.active = false;
+    try {
+      this.currentSession?.close?.();
+    } catch { }
+    this.currentSession = null;
     // Don't set isUserInitiatedStop because we ARE coming back
 
     this.mediaStream?.getTracks().forEach(track => track.stop());

@@ -4,6 +4,7 @@ import { useLive } from '../hooks/useLive';
 import { parseFileToText } from '../utils/fileParser';
 import { testGeminiConnection } from '../services/geminiLive';
 import { testOpenRouterConnection, testCustomConnection } from '../services/analysisService';
+import { testGeminiLiveConnection, parseApiKeys } from '../utils/liveHelpers';
 import { KnowledgeProfile, ProfileDocument, ThemePreset, LLMProvider, AppSettings } from '../types';
 
 import UserManual from './UserManual';
@@ -86,6 +87,8 @@ const Sidebar: React.FC = () => {
 
     const [isTesting, setIsTesting] = useState(false);
     const [testResult, setTestResult] = useState<{ success: boolean, message: string } | null>(null);
+    const [isTestingLive, setIsTestingLive] = useState(false);
+    const [liveTestResult, setLiveTestResult] = useState<{ success: boolean, workingModel?: string, message: string } | null>(null);
 
     const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
 
@@ -670,29 +673,51 @@ const Sidebar: React.FC = () => {
                                                             onChange={(e) => updateSettings({ geminiLiveModel: e.target.value })}
                                                             className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 text-[0.95em] focus:border-primary outline-none"
                                                         >
-                                                            <option value="gemini-3.8-live">Gemini 3.8 Live ⚡ 即時語音（推薦）</option>
-                                                            <option value="gemini-3.8-live-extended-thinking">Gemini 3.8 Live 🧠 深度推理</option>
+                                                            <optgroup label="Gemini 3.8 Live（最新推薦）">
+                                                                <option value="gemini-3.8-live">Gemini 3.8 Live ⚡ 即時語音（推薦）</option>
+                                                                <option value="gemini-3.8-live-extended-thinking">Gemini 3.8 Live 🧠 深度推理</option>
+                                                            </optgroup>
+                                                            <optgroup label="舊版備援（若 3.8 無法連線時切換）">
+                                                                <option value="gemini-3.1-flash-live-preview">Gemini 3.1 Flash Live Preview</option>
+                                                                <option value="gemini-2.5-flash-native-audio-preview-12-2025">Gemini 2.5 Flash Native Audio</option>
+                                                            </optgroup>
                                                         </select>
                                                     </div>
                                                     <div className="pt-2">
                                                         <button
                                                             onClick={async () => {
-                                                                if (!settings.apiKeys.gemini) {
-                                                                    setTestResult({ success: false, message: "請先輸入 Gemini API Key" });
+                                                                const keys = parseApiKeys(settings.apiKeys.gemini);
+                                                                if (keys.length === 0) {
+                                                                    setLiveTestResult({ success: false, message: "請先輸入 Gemini API Key" });
                                                                     return;
                                                                 }
-                                                                setIsTesting(true);
-                                                                setTestResult(null);
-                                                                const firstKey = settings.apiKeys.gemini.split(/[,;\n]+/)[0].trim();
-                                                                const result = await testGeminiConnection(firstKey, 'gemini-3.8-flash');
-                                                                setTestResult(result);
-                                                                setIsTesting(false);
+                                                                setIsTestingLive(true);
+                                                                setLiveTestResult(null);
+                                                                const result = await testGeminiLiveConnection(settings.apiKeys.gemini, settings.geminiLiveModel || 'gemini-3.8-live');
+                                                                setLiveTestResult(result);
+                                                                setIsTestingLive(false);
                                                             }}
-                                                            disabled={isTesting}
-                                                            className={`w-full py-1.5 rounded text-xs border transition-all ${isTesting ? 'bg-zinc-800 text-zinc-500 border-zinc-800' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border-zinc-700'}`}
+                                                            disabled={isTestingLive}
+                                                            className={`w-full py-1.5 rounded text-xs border transition-all ${isTestingLive ? 'bg-zinc-800 text-zinc-500 border-zinc-800' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border-zinc-700'}`}
                                                         >
-                                                            {isTesting ? "Gemini 連線測試中..." : "測試錄音連線 (Test Gemini)"}
+                                                            {isTestingLive ? "Live API 連線測試中..." : "測試錄音連線 (Test Live API)"}
                                                         </button>
+                                                        {liveTestResult && (
+                                                            <div className={`mt-2 text-[0.75em] px-2 py-1.5 rounded border space-y-1.5 ${liveTestResult.success ? 'bg-green-500/10 text-green-400 border-green-500/20' : 'bg-red-500/10 text-red-400 border-red-500/20'}`}>
+                                                                <div>{liveTestResult.message}</div>
+                                                                {!liveTestResult.success && liveTestResult.workingModel && (
+                                                                    <button
+                                                                        onClick={() => {
+                                                                            updateSettings({ geminiLiveModel: liveTestResult.workingModel });
+                                                                            setLiveTestResult({ success: true, message: `已切換至可用模型：${liveTestResult.workingModel}` });
+                                                                        }}
+                                                                        className="px-2 py-1 rounded bg-primary/20 hover:bg-primary/30 text-primary border border-primary/40 text-xs font-medium"
+                                                                    >
+                                                                        一鍵切換至 {liveTestResult.workingModel}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
+import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 import { ConnectionState } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
 
@@ -70,6 +71,8 @@ const ChatView: React.FC = () => {
     // Live session refs
     const activeRef = useRef(false);
     const sessionRef = useRef<any>(null);
+    const setupCompletedRef = useRef(false);
+    const userStoppedRef = useRef(false);
     const audioContextRef = useRef<AudioContext | null>(null);
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -100,15 +103,10 @@ const ChatView: React.FC = () => {
         };
     }, []);
 
-    const getApiKey = useCallback(() => {
-        const keys = settings.apiKeys.gemini?.split(',').map(k => k.trim()).filter(Boolean) || [];
-        return keys[0] || '';
-    }, [settings]);
-
     // --- Gemini Live Connection ---
     const connectLive = useCallback(async () => {
-        const apiKey = getApiKey();
-        if (!apiKey) {
+        const keys = parseApiKeys(settings.apiKeys.gemini);
+        if (keys.length === 0) {
             setMessages(prev => [...prev, {
                 id: Date.now().toString(),
                 role: 'ai',
@@ -119,13 +117,12 @@ const ChatView: React.FC = () => {
         }
 
         try {
+            userStoppedRef.current = false;
             setConnectionState(ConnectionState.CONNECTING);
             setShowSuggestions(false);
             requestWakeLock();
 
-            const ai = new GoogleGenAI({ apiKey });
-
-            // Setup audio
+            // Setup audio once before trying model/key candidates
             if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
                 audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
             } else if (audioContextRef.current.state === 'suspended') {
@@ -144,55 +141,118 @@ const ChatView: React.FC = () => {
                 mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
             }
 
-            const config = {
-                responseModalities: [Modality.AUDIO],
-                speechConfig: {
-                    voiceConfig: { prebuiltVoiceConfig: { voiceName: selectedVoice } },
-                },
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
-                systemInstruction: SYSTEM_PROMPT,
-                tools: [{ googleSearch: {} }],
+            const candidates = getLiveModelCandidates(settings.geminiLiveModel);
+
+            const attemptConnect = async (kIdx: number, mIdx: number) => {
+                if (userStoppedRef.current) return;
+                const apiKey = keys[kIdx];
+                const modelName = candidates[mIdx];
+                setupCompletedRef.current = false;
+
+                const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+                const config = {
+                    responseModalities: [Modality.AUDIO],
+                    speechConfig: {
+                        voiceConfig: { prebuiltVoiceConfig: { voiceName: selectedVoice } },
+                    },
+                    inputAudioTranscription: {},
+                    outputAudioTranscription: {},
+                    systemInstruction: SYSTEM_PROMPT,
+                    tools: [{ googleSearch: {} }],
+                };
+
+                const sessionPromise = ai.live.connect({
+                    model: modelName,
+                    config: config,
+                    callbacks: {
+                        onopen: async () => {
+                            setConnectionState(ConnectionState.CONNECTED);
+                            activeRef.current = true;
+                            try {
+                                sessionRef.current = await sessionPromise;
+                            } catch (e) {
+                                console.error('[ChatLive] Failed to capture session:', e);
+                            }
+                            if (mediaStreamRef.current) {
+                                startAudioStreaming(sessionPromise, mediaStreamRef.current);
+                            }
+                        },
+                        onmessage: async (message: LiveServerMessage) => {
+                            if (message.setupComplete) {
+                                setupCompletedRef.current = true;
+                            }
+                            handleLiveMessage(message);
+                        },
+                        onclose: (e: CloseEvent) => {
+                            console.warn(`[ChatLive] Closed (${modelName}). Code: ${e.code}, Reason: "${e.reason}"`);
+                            activeRef.current = false;
+                            try { sessionRef.current?.close?.(); } catch {}
+                            sessionRef.current = null;
+
+                            if (userStoppedRef.current) {
+                                setConnectionState(ConnectionState.DISCONNECTED);
+                                return;
+                            }
+
+                            if (!setupCompletedRef.current) {
+                                if (mIdx + 1 < candidates.length) {
+                                    console.warn(`[ChatLive] Setup failed (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
+                                    void attemptConnect(kIdx, mIdx + 1);
+                                    return;
+                                }
+                                if (kIdx + 1 < keys.length) {
+                                    console.warn(`[ChatLive] Trying next API key...`);
+                                    void attemptConnect(kIdx + 1, 0);
+                                    return;
+                                }
+                                const detail = e.reason ? `${e.reason} (Code ${e.code})` : `WebSocket 關閉 (Code ${e.code})`;
+                                setConnectionState(ConnectionState.ERROR);
+                                setMessages(prev => [...prev, {
+                                    id: Date.now().toString(),
+                                    role: 'ai',
+                                    text: `即時語音模型無法連線 (${modelName})：${detail} 😢\n請檢查 API Key 配額，或至「系統設定」切換「即時語音模型」。`,
+                                    timestamp: Date.now()
+                                }]);
+                                cleanupAudio();
+                                releaseWakeLock();
+                                return;
+                            }
+
+                            setConnectionState(ConnectionState.DISCONNECTED);
+                            if (e.code !== 1000 && e.reason) {
+                                setMessages(prev => [...prev, {
+                                    id: Date.now().toString(),
+                                    role: 'ai',
+                                    text: `語音連線中斷：${e.reason} (Code ${e.code})`,
+                                    timestamp: Date.now()
+                                }]);
+                            }
+                            cleanupAudio();
+                            releaseWakeLock();
+                        },
+                        onerror: (err: any) => {
+                            const errMsg = err?.message || err?.toString() || 'Unknown error';
+                            console.error(`[ChatLive] Error (${modelName}):`, errMsg);
+                            if (!setupCompletedRef.current && (mIdx + 1 < candidates.length || kIdx + 1 < keys.length)) {
+                                return; // Let onclose advance fallback cleanly
+                            }
+                            setConnectionState(ConnectionState.ERROR);
+                            setMessages(prev => [...prev, {
+                                id: Date.now().toString(),
+                                role: 'ai',
+                                text: `連線出了問題 (${modelName}): ${errMsg} 😢`,
+                                timestamp: Date.now()
+                            }]);
+                            cleanupAudio();
+                            releaseWakeLock();
+                        }
+                    }
+                });
+
+                await sessionPromise;
             };
 
-            const sessionPromise = ai.live.connect({
-                model: settings.geminiLiveModel || 'gemini-3.8-live',
-                config: config,
-                callbacks: {
-                    onopen: async () => {
-                        setConnectionState(ConnectionState.CONNECTED);
-                        activeRef.current = true;
-                        try {
-                            sessionRef.current = await sessionPromise;
-                        } catch (e) {
-                            console.error('[ChatLive] Failed to capture session:', e);
-                        }
-                        startAudioStreaming(sessionPromise, mediaStreamRef.current!);
-                    },
-                    onmessage: async (message: LiveServerMessage) => {
-                        handleLiveMessage(message);
-                    },
-                    onclose: (e: CloseEvent) => {
-                        console.warn(`[ChatLive] Closed. Code: ${e.code}, Reason: "${e.reason}"`);
-                        activeRef.current = false;
-                        setConnectionState(ConnectionState.DISCONNECTED);
-                    },
-                    onerror: (err: any) => {
-                        const errMsg = err?.message || err?.toString() || 'Unknown error';
-                        console.error('[ChatLive] Error:', errMsg);
-                        setConnectionState(ConnectionState.ERROR);
-                        setMessages(prev => [...prev, {
-                            id: Date.now().toString(),
-                            role: 'ai',
-                            text: `連線出了問題: ${errMsg} 😢`,
-                            timestamp: Date.now()
-                        }]);
-                        cleanupAudio();
-                    }
-                }
-            });
-
-            await sessionPromise;
+            await attemptConnect(0, 0);
 
         } catch (error: any) {
             console.error('[ChatLive] Connect failed:', error);
@@ -204,8 +264,9 @@ const ChatView: React.FC = () => {
                 timestamp: Date.now()
             }]);
             cleanupAudio();
+            releaseWakeLock();
         }
-    }, [getApiKey, settings, selectedVoice]);
+    }, [settings, selectedVoice]);
 
     const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
         if (!audioContextRef.current) return;
@@ -241,7 +302,7 @@ const ChatView: React.FC = () => {
             const pcmBlob = createPcmBlob(processedData);
             sessionPromise.then((session) => {
                 if (activeRef.current) {
-                    session.sendRealtimeInput({ media: pcmBlob });
+                    session.sendRealtimeInput({ audio: pcmBlob });
                 }
             });
         };
@@ -402,7 +463,9 @@ const ChatView: React.FC = () => {
     }, []);
 
     const disconnectLive = useCallback(() => {
+        userStoppedRef.current = true;
         activeRef.current = false;
+        try { sessionRef.current?.close?.(); } catch {}
         sessionRef.current = null;
         cleanupAudio();
         setConnectionState(ConnectionState.DISCONNECTED);

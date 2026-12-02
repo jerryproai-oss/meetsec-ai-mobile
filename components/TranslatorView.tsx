@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
+import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 import { ConnectionState } from '../types';
 import { downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -60,6 +61,8 @@ const TranslatorView: React.FC = () => {
     // Live session refs
     const activeRef = useRef(false);
     const sessionRef = useRef<any>(null);
+    const setupCompletedRef = useRef(false);
+    const userStoppedRef = useRef(false);
     const audioContextRef = useRef<AudioContext | null>(null);
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -153,11 +156,6 @@ const TranslatorView: React.FC = () => {
         setTargetLang(sourceLang);
     };
 
-    const getApiKey = useCallback(() => {
-        const keys = settings.apiKeys.gemini?.split(',').map(k => k.trim()).filter(Boolean) || [];
-        return keys[0] || '';
-    }, [settings]);
-
     const buildSystemPrompt = useCallback(() => {
         const srcName = getLanguageName(sourceLang);
         const tgtName = getLanguageName(targetLang);
@@ -181,20 +179,19 @@ const TranslatorView: React.FC = () => {
 
     // --- Gemini Live Connection ---
     const connectLive = useCallback(async () => {
-        const apiKey = getApiKey();
-        if (!apiKey) {
+        const keys = parseApiKeys(settings.apiKeys.gemini);
+        if (keys.length === 0) {
             setError('請先在系統設定中填入 Gemini API Key。');
             return;
         }
 
         try {
+            userStoppedRef.current = false;
             setConnectionState(ConnectionState.CONNECTING);
             setError(null);
             requestWakeLock();
 
-            const ai = new GoogleGenAI({ apiKey });
-
-            // Setup audio
+            // Setup audio once before trying model/key candidates
             if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
                 audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
             } else if (audioContextRef.current.state === 'suspended') {
@@ -212,57 +209,111 @@ const TranslatorView: React.FC = () => {
                 mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
             }
 
-            const config = {
-                responseModalities: [Modality.AUDIO],
-                speechConfig: {
-                    voiceConfig: { prebuiltVoiceConfig: { voiceName: selectedVoice } },
-                },
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
-                systemInstruction: buildSystemPrompt(),
+            const candidates = getLiveModelCandidates(settings.geminiLiveModel);
+
+            const attemptConnect = async (kIdx: number, mIdx: number) => {
+                if (userStoppedRef.current) return;
+                const apiKey = keys[kIdx];
+                const modelName = candidates[mIdx];
+                setupCompletedRef.current = false;
+
+                const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+                const config = {
+                    responseModalities: [Modality.AUDIO],
+                    speechConfig: {
+                        voiceConfig: { prebuiltVoiceConfig: { voiceName: selectedVoice } },
+                    },
+                    inputAudioTranscription: {},
+                    outputAudioTranscription: {},
+                    systemInstruction: buildSystemPrompt(),
+                };
+
+                const sessionPromise = ai.live.connect({
+                    model: modelName,
+                    config: config,
+                    callbacks: {
+                        onopen: async () => {
+                            setConnectionState(ConnectionState.CONNECTED);
+                            activeRef.current = true;
+                            try {
+                                sessionRef.current = await sessionPromise;
+                            } catch (e) {
+                                console.error('[TranslatorLive] Failed to capture session:', e);
+                            }
+                            if (mediaStreamRef.current) {
+                                startAudioStreaming(sessionPromise, mediaStreamRef.current);
+                            }
+                        },
+                        onmessage: async (message: LiveServerMessage) => {
+                            if (message.setupComplete) {
+                                setupCompletedRef.current = true;
+                            }
+                            handleLiveMessage(message);
+                        },
+                        onclose: (e: CloseEvent) => {
+                            console.warn(`[TranslatorLive] Closed (${modelName}). Code: ${e.code}, Reason: "${e.reason}"`);
+                            activeRef.current = false;
+                            try { sessionRef.current?.close?.(); } catch {}
+                            sessionRef.current = null;
+
+                            if (userStoppedRef.current) {
+                                setConnectionState(ConnectionState.DISCONNECTED);
+                                return;
+                            }
+
+                            if (!setupCompletedRef.current) {
+                                if (mIdx + 1 < candidates.length) {
+                                    console.warn(`[TranslatorLive] Setup failed (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
+                                    void attemptConnect(kIdx, mIdx + 1);
+                                    return;
+                                }
+                                if (kIdx + 1 < keys.length) {
+                                    console.warn(`[TranslatorLive] Trying next API key...`);
+                                    void attemptConnect(kIdx + 1, 0);
+                                    return;
+                                }
+                                const detail = e.reason ? `${e.reason} (Code ${e.code})` : `WebSocket 關閉 (Code ${e.code})`;
+                                setConnectionState(ConnectionState.ERROR);
+                                setError(`即時語音模型無法連線 (${modelName})：${detail}`);
+                                cleanupAudio();
+                                releaseWakeLock();
+                                return;
+                            }
+
+                            setConnectionState(ConnectionState.DISCONNECTED);
+                            if (e.code !== 1000 && e.reason) {
+                                setError(`語音連線中斷：${e.reason} (Code ${e.code})`);
+                            }
+                            cleanupAudio();
+                            releaseWakeLock();
+                        },
+                        onerror: (err: any) => {
+                            const errMsg = err?.message || err?.toString() || 'Unknown error';
+                            console.error(`[TranslatorLive] Error (${modelName}):`, errMsg);
+                            if (!setupCompletedRef.current && (mIdx + 1 < candidates.length || kIdx + 1 < keys.length)) {
+                                return;
+                            }
+                            setConnectionState(ConnectionState.ERROR);
+                            setError(`連線錯誤 (${modelName}): ${errMsg}`);
+                            cleanupAudio();
+                            releaseWakeLock();
+                        }
+                    }
+                });
+
+                await sessionPromise;
             };
 
-            const sessionPromise = ai.live.connect({
-                model: settings.geminiLiveModel || 'gemini-3.8-live',
-                config: config,
-                callbacks: {
-                    onopen: async () => {
-                        setConnectionState(ConnectionState.CONNECTED);
-                        activeRef.current = true;
-                        try {
-                            sessionRef.current = await sessionPromise;
-                        } catch (e) {
-                            console.error('[TranslatorLive] Failed to capture session:', e);
-                        }
-                        startAudioStreaming(sessionPromise, mediaStreamRef.current!);
-                    },
-                    onmessage: async (message: LiveServerMessage) => {
-                        handleLiveMessage(message);
-                    },
-                    onclose: (e: CloseEvent) => {
-                        console.warn(`[TranslatorLive] Closed. Code: ${e.code}`);
-                        activeRef.current = false;
-                        setConnectionState(ConnectionState.DISCONNECTED);
-                    },
-                    onerror: (err: any) => {
-                        const errMsg = err?.message || err?.toString() || 'Unknown error';
-                        console.error('[TranslatorLive] Error:', errMsg);
-                        setConnectionState(ConnectionState.ERROR);
-                        setError(`連線錯誤: ${errMsg}`);
-                        cleanupAudio();
-                    }
-                }
-            });
-
-            await sessionPromise;
+            await attemptConnect(0, 0);
 
         } catch (error: any) {
             console.error('[TranslatorLive] Connect failed:', error);
             setConnectionState(ConnectionState.ERROR);
             setError(`無法連線: ${error.message}`);
             cleanupAudio();
+            releaseWakeLock();
         }
-    }, [getApiKey, settings, selectedVoice, buildSystemPrompt]);
+    }, [settings, selectedVoice, buildSystemPrompt]);
 
     const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
         if (!audioContextRef.current) return;
@@ -293,7 +344,7 @@ const TranslatorView: React.FC = () => {
             const pcmBlob = createPcmBlob(processedData);
             sessionPromise.then((session) => {
                 if (activeRef.current) {
-                    session.sendRealtimeInput({ media: pcmBlob });
+                    session.sendRealtimeInput({ audio: pcmBlob });
                 }
             });
         };
@@ -387,7 +438,9 @@ const TranslatorView: React.FC = () => {
     }, []);
 
     const disconnectLive = useCallback(() => {
+        userStoppedRef.current = true;
         activeRef.current = false;
+        try { sessionRef.current?.close?.(); } catch {}
         sessionRef.current = null;
         cleanupAudio();
         setConnectionState(ConnectionState.DISCONNECTED);
