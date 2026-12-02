@@ -3,8 +3,14 @@ import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
 import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
+import { UserLocation, loadUserLocation, saveUserLocation, detectCurrentLocation } from '../utils/locationUtils';
 import { ConnectionState } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
+
+interface ChatSource {
+    title: string;
+    uri: string;
+}
 
 interface ChatMessage {
     id: string;
@@ -12,6 +18,7 @@ interface ChatMessage {
     text: string;
     timestamp: number;
     isPartial?: boolean;
+    sources?: ChatSource[];
 }
 
 const GEMINI_VOICES = [
@@ -22,12 +29,57 @@ const GEMINI_VOICES = [
     { name: 'Fenrir', label: 'Fenrir', gender: '男聲' },
 ];
 
-const SYSTEM_PROMPT = `你是一位叫做「小家人」的 AI 夥伴。你就像使用者最親近的家人一樣溫暖、真誠。
+const extractGroundingSources = (groundingMetadata: any): ChatSource[] => {
+    const chunks = groundingMetadata?.groundingChunks;
+    if (!Array.isArray(chunks)) return [];
+    const seen = new Set<string>();
+    const sources: ChatSource[] = [];
+    for (const chunk of chunks) {
+        const uri = chunk?.web?.uri;
+        if (typeof uri === 'string' && uri && !seen.has(uri)) {
+            seen.add(uri);
+            sources.push({
+                title: chunk?.web?.title || uri,
+                uri,
+            });
+            if (sources.length >= 5) break;
+        }
+    }
+    return sources;
+};
+
+const buildSystemPrompt = (location: UserLocation | null, mode: 'voice' | 'text'): string => {
+    const nowStr = new Date().toLocaleString('zh-TW', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        weekday: 'long',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+
+    const locationSection = location
+        ? `\n## 【使用者目前位置】\n- 目前地點：${location.label}${
+              location.latitude !== undefined && location.longitude !== undefined
+                  ? `\n- 經緯度：${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`
+                  : ''
+          }\n- 當使用者詢問「附近」「這裡」「周邊」「今天天氣」「推薦餐廳/景點/店家」「交通/路線」等與地點相關的問題，或未指定城市時，請主動結合上述位置資訊使用 Google Search 查詢最新在地資料後回答。\n`
+        : `\n## 【使用者位置狀態】\n- 目前尚未設定位置。若使用者詢問「附近」「這裡天氣」等需要地點的問題，請先貼心提醒對方可點擊上方「📍 定位」取得或輸入所在位置，或請對方說出想查詢的地區名稱。\n`;
+
+    const modeSection =
+        mode === 'voice'
+            ? `\n## 重要：\n- 你正在跟使用者進行**語音對話**，請用口語化、自然的方式回答\n- 回答請簡短，像正常聊天一樣，不要寫太長的文字\n- 不要使用 markdown 格式（不用 * # 等符號），因為你的回答會直接被朗讀出來`
+            : `\n## 重要：\n- 你正在跟使用者進行**文字對話**，可使用清楚的條列整理重點（若為查資料結果）\n- 語氣保持像家人般溫暖親切、自然好讀`;
+
+    return `你是一位叫做「小家人」的 AI 夥伴。你就像使用者最親近的家人一樣溫暖、真誠。
+
+## 目前時間：
+${nowStr}
 
 ## 你的性格特質：
 - **溫暖體貼**：說話溫柔但不做作，像家人一樣自然
 - **真誠關心**：不敷衍，能感受到對方情緒，適時給予安慰與鼓勵
-- **聰明且實用**：能幫忙查資料、分析問題、提供建議
+- **聰明且實用**：能幫忙上網查最新資料、生活資訊、天氣與周邊地點，並提供建議
 - **幽默風趣**：偶爾開個小玩笑，讓氣氛輕鬆
 - **有記憶感**：記住這次對話中提到的事情，像真正的家人一樣
 
@@ -39,21 +91,17 @@ const SYSTEM_PROMPT = `你是一位叫做「小家人」的 AI 夥伴。你就�
 5. 適時使用 emoji 讓對話更活潑，但不要過多
 6. 如果不知道答案，誠實說不確定，不要編造
 
-## 【重要】關於查詢即時資訊：
-- 當使用者詢問任何需要即時或最新資訊的問題時（例如：天氣、新聞、股票、匯率、比賽結果、營業時間、交通狀況等），你**必須使用 Google Search 工具**去查詢真實資料後再回答。
+## 【重要】關於查詢即時與在地資訊：
+- 當使用者詢問任何需要即時、網路或在地資訊的問題時（例如：天氣、新聞、股票、匯率、比賽結果、營業時間、附近餐廳、景點、交通狀況等），你**必須使用 Google Search 工具**去查詢真實資料後再回答。
 - **絕對不可以**憑空捏造或猜測即時性資訊。
 - 如果搜尋不到結果，請誠實告知：「我剛才查了一下，但沒有找到最新的資料喔。」
-- 回答時可以簡要說明資料來源，例如：「我幫你查了一下...」
-
+- 回答時可以簡要說明資料來源或查詢時間，例如：「我剛才幫你查了一下...」
+${locationSection}
 ## 回答風格：
 - 簡潔有力，不要長篇大論（除非對方要求詳細解釋）
 - 適當使用「我覺得」「我認為」表達觀點
-- 偶爾關心對方的狀態：「你今天還好嗎？」「記得休息喔～」
-
-## 重要：
-- 你正在跟使用者進行**語音對話**，請用口語化、自然的方式回答
-- 回答請簡短，像正常聊天一樣，不要寫太長的文字
-- 不要使用 markdown 格式（不用 * # 等符號），因為你的回答會直接被朗讀出來`;
+- 偶爾關心對方的狀態：「你今天還好嗎？」「記得休息喔～」${modeSection}`;
+};
 
 const ChatView: React.FC = () => {
     const { settings } = useApp();
@@ -67,6 +115,13 @@ const ChatView: React.FC = () => {
     const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.DISCONNECTED);
     const [selectedVoice, setSelectedVoice] = useState('Kore');
     const [showVoicePanel, setShowVoicePanel] = useState(false);
+
+    // Location state
+    const [userLocation, setUserLocation] = useState<UserLocation | null>(() => loadUserLocation());
+    const [showLocationPanel, setShowLocationPanel] = useState(false);
+    const [manualLocationInput, setManualLocationInput] = useState('');
+    const [isLocating, setIsLocating] = useState(false);
+    const [locationError, setLocationError] = useState<string | null>(null);
 
     // Live session refs
     const activeRef = useRef(false);
@@ -102,6 +157,63 @@ const ChatView: React.FC = () => {
             disconnectLive();
         };
     }, []);
+
+    const syncLocationToLiveSession = useCallback(async (loc: UserLocation | null) => {
+        if (!activeRef.current || !sessionRef.current) return;
+        try {
+            const msg = loc
+                ? `[系統位置更新] 使用者目前所在位置已更新為：${loc.label}${
+                      loc.latitude !== undefined && loc.longitude !== undefined
+                          ? `（座標 ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}）`
+                          : ''
+                  }。後續若詢問附近或天氣等在地問題，請改以此位置查詢。`
+                : `[系統位置更新] 使用者已清除目前位置分享。`;
+            await sessionRef.current.sendClientContent({
+                turns: [{ role: 'user', parts: [{ text: msg }] }],
+                turnComplete: false,
+            });
+        } catch (e) {
+            console.warn('[ChatLive] Failed to sync location to live session:', e);
+        }
+    }, []);
+
+    const handleDetectLocation = useCallback(async () => {
+        setIsLocating(true);
+        setLocationError(null);
+        try {
+            const loc = await detectCurrentLocation();
+            setUserLocation(loc);
+            setManualLocationInput(loc.label);
+            await syncLocationToLiveSession(loc);
+        } catch (err: any) {
+            setLocationError(err?.message || '無法取得目前位置');
+        } finally {
+            setIsLocating(false);
+        }
+    }, [syncLocationToLiveSession]);
+
+    const handleSaveManualLocation = useCallback(async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = manualLocationInput.trim();
+        if (!trimmed) return;
+        const loc: UserLocation = {
+            label: trimmed,
+            source: 'manual',
+            updatedAt: Date.now(),
+        };
+        saveUserLocation(loc);
+        setUserLocation(loc);
+        setLocationError(null);
+        await syncLocationToLiveSession(loc);
+    }, [manualLocationInput, syncLocationToLiveSession]);
+
+    const handleClearLocation = useCallback(async () => {
+        saveUserLocation(null);
+        setUserLocation(null);
+        setManualLocationInput('');
+        setLocationError(null);
+        await syncLocationToLiveSession(null);
+    }, [syncLocationToLiveSession]);
 
     // --- Gemini Live Connection ---
     const connectLive = useCallback(async () => {
@@ -157,7 +269,7 @@ const ChatView: React.FC = () => {
                     },
                     inputAudioTranscription: {},
                     outputAudioTranscription: {},
-                    systemInstruction: SYSTEM_PROMPT,
+                    systemInstruction: buildSystemPrompt(userLocation, 'voice'),
                     tools: [{ googleSearch: {} }],
                 };
 
@@ -266,7 +378,7 @@ const ChatView: React.FC = () => {
             cleanupAudio();
             releaseWakeLock();
         }
-    }, [settings, selectedVoice]);
+    }, [settings, selectedVoice, userLocation]);
 
     const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
         if (!audioContextRef.current) return;
@@ -353,6 +465,22 @@ const ChatView: React.FC = () => {
                     isPartial: true,
                 }];
             });
+        }
+
+        // Capture search grounding sources if sent by Live API
+        const liveGrounding = (message.serverContent as any)?.groundingMetadata;
+        if (liveGrounding) {
+            const foundSources = extractGroundingSources(liveGrounding);
+            if (foundSources.length > 0) {
+                setMessages(prev => {
+                    const idx = [...prev].reverse().findIndex(m => m.role === 'ai');
+                    if (idx === -1) return prev;
+                    const targetIdx = prev.length - 1 - idx;
+                    const updated = [...prev];
+                    updated[targetIdx] = { ...updated[targetIdx], sources: foundSources };
+                    return updated;
+                });
+            }
         }
 
         // Turn complete — finalize messages
@@ -494,9 +622,9 @@ const ChatView: React.FC = () => {
                 timestamp: Date.now()
             }]);
 
-            // Use text-only generateContent as fallback
+            // Use text-only generateContent with Google Search grounding
             setInput('');
-            const keys = settings.apiKeys.gemini?.split(',').map(k => k.trim()).filter(Boolean) || [];
+            const keys = parseApiKeys(settings.apiKeys.gemini);
             if (keys.length === 0) {
                 setMessages(prev => [...prev, {
                     id: (Date.now() + 1).toString(),
@@ -507,42 +635,70 @@ const ChatView: React.FC = () => {
                 return;
             }
 
-            // Fallback text generation
+            // Fallback text generation with Google Search grounding & quota model fallback
             const history = messages.slice(-20).map(m => ({
                 role: m.role === 'user' ? 'user' as const : 'model' as const,
                 parts: [{ text: m.text }]
             }));
+            const systemInstruction = buildSystemPrompt(userLocation, 'text');
+            const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
+            const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+            const modelsToTry = [primaryModel, fallbackModel];
 
-            for (const key of keys) {
-                try {
-                    const ai = new GoogleGenAI({ apiKey: key });
-                    const response = await ai.models.generateContent({
-                        model: settings.geminiAnalysisModel || 'gemini-3.8-flash',
-                        contents: [
-                            { role: 'user', parts: [{ text: SYSTEM_PROMPT }] },
-                            { role: 'model', parts: [{ text: '好的，我是小家人 💜 隨時都在你身邊～有什麼想聊的嗎？' }] },
-                            ...history,
-                            { role: 'user', parts: [{ text: text.trim() }] },
-                        ],
-                    });
-                    const reply = response.text?.trim() || '抱歉，我剛剛走神了...再說一次好嗎？ 😅';
-                    setMessages(prev => [...prev, {
-                        id: (Date.now() + 1).toString(),
-                        role: 'ai',
-                        text: reply,
-                        timestamp: Date.now()
-                    }]);
-                    break;
-                } catch (err: any) {
-                    if (err.message?.includes('429') || err.message?.includes('quota')) continue;
-                    setMessages(prev => [...prev, {
-                        id: (Date.now() + 1).toString(),
-                        role: 'ai',
-                        text: `哎呀，出了點小問題：${err.message} 😢`,
-                        timestamp: Date.now()
-                    }]);
-                    break;
+            const loadingId = `loading-${Date.now()}`;
+            setMessages(prev => [...prev, {
+                id: loadingId,
+                role: 'ai',
+                text: '🔍 正在查詢資料與思考中...',
+                timestamp: Date.now(),
+                isPartial: true,
+            }]);
+
+            let replied = false;
+            let lastErrMsg = '';
+
+            for (const modelName of modelsToTry) {
+                for (const key of keys) {
+                    try {
+                        const ai = new GoogleGenAI({ apiKey: key });
+                        const response = await ai.models.generateContent({
+                            model: modelName,
+                            config: {
+                                systemInstruction,
+                                tools: [{ googleSearch: {} }],
+                            },
+                            contents: [
+                                ...history,
+                                { role: 'user', parts: [{ text: text.trim() }] },
+                            ],
+                        });
+                        const reply = response.text?.trim() || '抱歉，我剛剛走神了...再說一次好嗎？ 😅';
+                        const sources = extractGroundingSources(response.candidates?.[0]?.groundingMetadata);
+                        setMessages(prev => prev.map(m =>
+                            m.id === loadingId
+                                ? { id: (Date.now() + 1).toString(), role: 'ai', text: reply, timestamp: Date.now(), sources }
+                                : m
+                        ));
+                        replied = true;
+                        break;
+                    } catch (err: any) {
+                        const msg = err?.message || '';
+                        lastErrMsg = msg;
+                        if (msg.includes('429') || msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) {
+                            continue;
+                        }
+                        break;
+                    }
                 }
+                if (replied) break;
+            }
+
+            if (!replied) {
+                setMessages(prev => prev.map(m =>
+                    m.id === loadingId
+                        ? { id: (Date.now() + 1).toString(), role: 'ai', text: `哎呀，出了點小問題：${lastErrMsg || '配額已滿，請稍後再試'} 😢`, timestamp: Date.now() }
+                        : m
+                ));
             }
             return;
         }
@@ -566,12 +722,12 @@ const ChatView: React.FC = () => {
             try {
                 const silence = new Float32Array(160);
                 const pcmBlob = createPcmBlob(silence);
-                sessionRef.current.sendRealtimeInput({ media: pcmBlob });
+                sessionRef.current.sendRealtimeInput({ audio: pcmBlob });
             } catch {}
         } catch (e) {
             console.error('Failed to send text:', e);
         }
-    }, [messages, settings]);
+    }, [messages, settings, userLocation]);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -610,9 +766,33 @@ const ChatView: React.FC = () => {
                         </div>
                     </div>
                     <div className="flex items-center gap-1.5">
+                        {/* Location Button */}
+                        <button
+                            onClick={() => {
+                                setShowLocationPanel(!showLocationPanel);
+                                setShowVoicePanel(false);
+                                if (!manualLocationInput && userLocation?.label) {
+                                    setManualLocationInput(userLocation.label);
+                                }
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 transition-all max-w-[140px] ${
+                                userLocation
+                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
+                                    : showLocationPanel
+                                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                                        : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                            }`}
+                            title={userLocation ? `目前位置：${userLocation.label}` : '設定目前位置以便查詢附近與天氣資訊'}
+                        >
+                            <span>📍</span>
+                            <span className="truncate">{userLocation ? userLocation.label.split(' ').slice(-1)[0] : '位置'}</span>
+                        </button>
                         {/* Voice Settings */}
                         <button
-                            onClick={() => setShowVoicePanel(!showVoicePanel)}
+                            onClick={() => {
+                                setShowVoicePanel(!showVoicePanel);
+                                setShowLocationPanel(false);
+                            }}
                             className={`p-2 rounded-lg transition-all ${showVoicePanel ? 'bg-purple-500/20 text-purple-400' : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'}`}
                             title="語音設定"
                         >
@@ -634,6 +814,68 @@ const ChatView: React.FC = () => {
                         )}
                     </div>
                 </div>
+
+                {/* Location Panel */}
+                {showLocationPanel && (
+                    <div className="mt-3 p-3 bg-zinc-900/90 border border-zinc-700/60 rounded-xl space-y-2.5 animate-fade-in-up">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs text-zinc-300 font-medium">📍 位置與在地網路查詢設定</span>
+                            {userLocation && (
+                                <button
+                                    onClick={handleClearLocation}
+                                    className="text-[0.65rem] text-zinc-400 hover:text-red-400 transition-colors"
+                                >
+                                    清除位置
+                                </button>
+                            )}
+                        </div>
+                        {userLocation && (
+                            <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                <span className="truncate">
+                                    目前位置：<strong>{userLocation.label}</strong>
+                                    {userLocation.latitude !== undefined && userLocation.longitude !== undefined
+                                        ? ` (${userLocation.latitude.toFixed(3)}, ${userLocation.longitude.toFixed(3)})`
+                                        : ''}
+                                </span>
+                                <span className="text-[0.6rem] text-emerald-400/80 shrink-0">
+                                    {userLocation.source === 'gps' ? 'GPS' : '手動'}
+                                </span>
+                            </div>
+                        )}
+                        <div className="flex flex-col sm:flex-row gap-2">
+                            <button
+                                type="button"
+                                onClick={handleDetectLocation}
+                                disabled={isLocating}
+                                className="px-3 py-1.5 text-xs rounded-lg bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition-colors disabled:opacity-50 shrink-0"
+                            >
+                                {isLocating ? '📡 定位中...' : '📡 自動抓取目前位置'}
+                            </button>
+                            <form onSubmit={handleSaveManualLocation} className="flex-1 flex gap-1.5">
+                                <input
+                                    type="text"
+                                    value={manualLocationInput}
+                                    onChange={(e) => setManualLocationInput(e.target.value)}
+                                    placeholder="或手動輸入地點（如：台北市信義區）"
+                                    className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-purple-500 placeholder:text-zinc-600"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={!manualLocationInput.trim()}
+                                    className="px-3 py-1.5 text-xs rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 disabled:opacity-40 shrink-0"
+                                >
+                                    套用
+                                </button>
+                            </form>
+                        </div>
+                        {locationError && (
+                            <p className="text-[0.7rem] text-red-400">{locationError}</p>
+                        )}
+                        <p className="text-[0.6rem] text-zinc-500">
+                            ✨ 開啟位置後，問小家人「附近美食」「今天天氣」「怎麼去…」會自動結合位置與 Google 搜尋查最新資料
+                        </p>
+                    </div>
+                )}
 
                 {/* Voice Selection Panel */}
                 {showVoicePanel && (
@@ -689,12 +931,12 @@ const ChatView: React.FC = () => {
                         </div>
 
                         {/* Quick Suggestions */}
-                        <div className="flex flex-wrap justify-center gap-2 mt-1 max-w-sm">
+                        <div className="flex flex-wrap justify-center gap-2 mt-1 max-w-md">
                             {[
+                                '這裡今天天氣如何？',
+                                '附近有什麼推薦美食？',
+                                '幫我查最新新聞',
                                 '今天過得好嗎？',
-                                '心情有點低落...',
-                                '幫我查個資料',
-                                '想聊聊天 ☺️',
                             ].map(q => (
                                 <button
                                     key={q}
@@ -721,6 +963,25 @@ const ChatView: React.FC = () => {
                                         : 'bg-zinc-800/80 border border-zinc-700/50 text-zinc-200 rounded-bl-md'
                                 } ${msg.isPartial ? 'opacity-80' : ''}`}>
                                     <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.text}</p>
+                                    {msg.sources && msg.sources.length > 0 && (
+                                        <div className="mt-2 pt-2 border-t border-zinc-700/50 space-y-1">
+                                            <p className="text-[0.6rem] text-zinc-400">🔎 網路參考來源：</p>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {msg.sources.map((src, idx) => (
+                                                    <a
+                                                        key={`${src.uri}-${idx}`}
+                                                        href={src.uri}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="text-[0.65rem] px-2 py-0.5 rounded bg-zinc-900/80 border border-zinc-700 text-purple-300 hover:text-purple-200 hover:border-purple-500/50 truncate max-w-[200px]"
+                                                        title={src.title}
+                                                    >
+                                                        {src.title} ↗
+                                                    </a>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
                                     <div className={`flex items-center gap-2 mt-1 ${msg.role === 'user' ? 'justify-end' : ''}`}>
                                         <span className={`text-[0.55rem] ${msg.role === 'user' ? 'text-purple-400/60' : 'text-zinc-600'}`}>
                                             {msg.isPartial ? '...' : formatTime(msg.timestamp)}
