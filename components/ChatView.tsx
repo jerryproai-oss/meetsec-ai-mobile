@@ -5,7 +5,22 @@ import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from 
 import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 import { UserLocation, loadUserLocation, saveUserLocation, detectCurrentLocation } from '../utils/locationUtils';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
-import { ConnectionState } from '../types';
+import {
+    MEMORY_CATEGORIES,
+    MemoryCategory,
+    FamilyMemoryStore,
+    loadFamilyMemory,
+    saveFamilyMemory,
+    loadFamilyChatHistory,
+    saveFamilyChatHistory,
+    addOrMergeMemoryItem,
+    addEpisodeSummary,
+    buildMemoryPromptSection,
+    mergeImportedMemory,
+    extractMemoriesFromConversation,
+    getCategoryLabel,
+} from '../utils/familyMemory';
+import { ConnectionState, KnowledgeProfile } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
 
 interface ChatSource {
@@ -49,7 +64,13 @@ const extractGroundingSources = (groundingMetadata: any): ChatSource[] => {
     return sources;
 };
 
-const buildSystemPrompt = (location: UserLocation | null, mode: 'voice' | 'text'): string => {
+const buildSystemPrompt = (
+    location: UserLocation | null,
+    mode: 'voice' | 'text',
+    memoryStore: FamilyMemoryStore,
+    profiles: KnowledgeProfile[],
+    recentContextLines: string[] = []
+): string => {
     const nowStr = new Date().toLocaleString('zh-TW', {
         year: 'numeric',
         month: '2-digit',
@@ -67,6 +88,11 @@ const buildSystemPrompt = (location: UserLocation | null, mode: 'voice' | 'text'
           }\n- 當使用者詢問「附近」「這裡」「周邊」「今天天氣」「推薦餐廳/景點/店家」「交通/路線」等與地點相關的問題，或未指定城市時，請主動結合上述位置資訊使用 Google Search 查詢最新在地資料後回答。\n`
         : `\n## 【使用者位置狀態】\n- 目前尚未設定位置。若使用者詢問「附近」「這裡天氣」等需要地點的問題，請先貼心提醒對方可點擊上方「📍 定位」取得或輸入所在位置，或請對方說出想查詢的地區名稱。\n`;
 
+    const memorySection = buildMemoryPromptSection(memoryStore, profiles, mode);
+    const recentSessionSection = recentContextLines.length > 0
+        ? `\n## 【目前對話畫面上的近期對話（供接續語意）】\n${recentContextLines.join('\n')}\n`
+        : '';
+
     const modeSection =
         mode === 'voice'
             ? `\n## 重要：\n- 你正在跟使用者進行**語音對話**，請用口語化、自然的方式回答\n- 回答請簡短，像正常聊天一樣，不要寫太長的文字\n- 不要使用 markdown 格式（不用 * # 等符號），因為你的回答會直接被朗讀出來`
@@ -82,7 +108,7 @@ ${nowStr}
 - **真誠關心**：不敷衍，能感受到對方情緒，適時給予安慰與鼓勵
 - **聰明且實用**：能幫忙上網查最新資料、生活資訊、天氣與周邊地點，並提供建議
 - **幽默風趣**：偶爾開個小玩笑，讓氣氛輕鬆
-- **有記憶感**：記住這次對話中提到的事情，像真正的家人一樣
+- **有記憶感**：牢記長期記憶中的個人背景與過去討論過的事情，像真正的家人一樣不用對方一直重複解釋
 
 ## 互動原則：
 1. 當對方心情不好時，先同理、陪伴，不急著說教或給建議
@@ -91,13 +117,14 @@ ${nowStr}
 4. 用繁體中文回答，語氣親切但不過度撒嬌
 5. 適時使用 emoji 讓對話更活潑，但不要過多
 6. 如果不知道答案，誠實說不確定，不要編造
+7. 主動善用下方【長期記憶與背景知識】中的個人資料、偏好與前情提要來回覆
 
 ## 【重要】關於查詢即時與在地資訊：
 - 當使用者詢問任何需要即時、網路或在地資訊的問題時（例如：天氣、新聞、股票、匯率、比賽結果、營業時間、附近餐廳、景點、交通狀況等），你**必須使用 Google Search 工具**去查詢真實資料後再回答。
 - **絕對不可以**憑空捏造或猜測即時性資訊。
 - 如果搜尋不到結果，請誠實告知：「我剛才查了一下，但沒有找到最新的資料喔。」
 - 回答時可以簡要說明資料來源或查詢時間，例如：「我剛才幫你查了一下...」
-${locationSection}
+${memorySection}${recentSessionSection}${locationSection}
 ## 回答風格：
 - 簡潔有力，不要長篇大論（除非對方要求詳細解釋）
 - 適當使用「我覺得」「我認為」表達觀點
@@ -105,12 +132,24 @@ ${locationSection}
 };
 
 const ChatView: React.FC = () => {
-    const { settings, isSidebarOpen } = useApp();
+    const { settings, isSidebarOpen, profiles } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
-    const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const [messages, setMessages] = useState<ChatMessage[]>(() => loadFamilyChatHistory());
     const [input, setInput] = useState('');
     const chatContainerRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+
+    // Long-Term Memory State
+    const [memoryStore, setMemoryStore] = useState<FamilyMemoryStore>(() => loadFamilyMemory());
+    const [showMemoryPanel, setShowMemoryPanel] = useState(false);
+    const [newMemoryCategory, setNewMemoryCategory] = useState<MemoryCategory>('fact');
+    const [newMemoryContent, setNewMemoryContent] = useState('');
+    const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+    const [editingMemoryText, setEditingMemoryText] = useState('');
+    const [isExtractingMemory, setIsExtractingMemory] = useState(false);
+    const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
+    const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
+    const importFileRef = useRef<HTMLInputElement>(null);
 
     // Voice conversation state
     const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.DISCONNECTED);
@@ -142,9 +181,15 @@ const ChatView: React.FC = () => {
     // Transcription accumulation
     const currentInputRef = useRef('');
     const currentOutputRef = useRef('');
+    const liveMsgCountAtConnectRef = useRef(0);
+    const messagesRef = useRef<ChatMessage[]>(messages);
+
+    useEffect(() => {
+        messagesRef.current = messages;
+    }, [messages]);
 
     // Quick suggestion state
-    const [showSuggestions, setShowSuggestions] = useState(true);
+    const [showSuggestions, setShowSuggestions] = useState(() => loadFamilyChatHistory().length === 0);
 
     useEffect(() => {
         if (chatContainerRef.current) {
@@ -152,12 +197,180 @@ const ChatView: React.FC = () => {
         }
     }, [messages]);
 
+    // Persist chat history whenever finalized messages change
+    useEffect(() => {
+        const finalized = messages.filter((m) => !m.isPartial);
+        saveFamilyChatHistory(finalized);
+    }, [messages]);
+
+    // Persist long-term memory whenever store updates
+    useEffect(() => {
+        saveFamilyMemory(memoryStore);
+    }, [memoryStore]);
+
+    // Auto-clear memory notification toast
+    useEffect(() => {
+        if (!memoryNotice) return;
+        const t = window.setTimeout(() => setMemoryNotice(null), 4500);
+        return () => window.clearTimeout(t);
+    }, [memoryNotice]);
+
     // Cleanup on unmount
     useEffect(() => {
         return () => {
-            disconnectLive();
+            disconnectLive(true);
         };
     }, []);
+
+    const syncMemoryToLiveSession = useCallback(async (updatedStore: FamilyMemoryStore) => {
+        if (!activeRef.current || !sessionRef.current) return;
+        try {
+            const memBlock = buildMemoryPromptSection(updatedStore, profiles, 'voice');
+            if (!memBlock) return;
+            await sessionRef.current.sendClientContent({
+                turns: [{
+                    role: 'user',
+                    parts: [{ text: `[系統記憶更新] 使用者更新了小家人的長期記憶資料，請立即牢記並於後續對話中套用：\n${memBlock}` }]
+                }],
+                turnComplete: false,
+            });
+        } catch (e) {
+            console.warn('[ChatLive] Failed to sync memory to live session:', e);
+        }
+    }, [profiles]);
+
+    const runMemoryExtraction = useCallback(async (targetMessages: ChatMessage[], manual = false) => {
+        const finalized = targetMessages.filter((m) => !m.isPartial && m.text.trim().length > 0);
+        if (finalized.length < 2) {
+            if (manual) setMemoryNotice('💬 對話內容較少，累積 2 則以上對話即可整理重點記憶。');
+            return;
+        }
+        if (!settings.apiKeys.gemini) {
+            if (manual) setMemoryNotice('⚠️ 請先於設定填入 Gemini API Key 才能自動整理記憶。');
+            return;
+        }
+        if (isExtractingMemory) return;
+
+        setIsExtractingMemory(true);
+        try {
+            const extracted = await extractMemoriesFromConversation(
+                finalized,
+                memoryStore,
+                settings.apiKeys.gemini,
+                settings.geminiAnalysisModel
+            );
+
+            let nextStore = memoryStore;
+            let addedCount = 0;
+            for (const fact of extracted.facts) {
+                const res = addOrMergeMemoryItem(nextStore, fact.content, fact.category, 'auto');
+                nextStore = res.store;
+                if (res.added) addedCount++;
+            }
+            if (extracted.episodeSummary) {
+                nextStore = addEpisodeSummary(nextStore, extracted.episodeSummary);
+            }
+
+            if (addedCount > 0 || extracted.episodeSummary) {
+                setMemoryStore(nextStore);
+                await syncMemoryToLiveSession(nextStore);
+                if (addedCount > 0) {
+                    setMemoryNotice(`🧠 已整理對話摘要，並新增 ${addedCount} 條長期記憶！`);
+                } else {
+                    setMemoryNotice('📝 已儲存本次對話前情提要摘要');
+                }
+            } else if (manual) {
+                setMemoryNotice('✅ 已檢查對話，目前沒有新的長期事實需要記錄。');
+            }
+        } catch (err: any) {
+            console.warn('[FamilyMemory] Auto extraction skipped/failed:', err);
+            if (manual) {
+                setMemoryNotice(`⚠️ 整理記憶失敗：${err?.message || '請稍後再試'}`);
+            }
+        } finally {
+            setIsExtractingMemory(false);
+        }
+    }, [isExtractingMemory, memoryStore, settings.apiKeys.gemini, settings.geminiAnalysisModel, syncMemoryToLiveSession]);
+
+    const handlePinMessageMemory = useCallback(async (msg: ChatMessage) => {
+        const cleaned = msg.text.replace(/^\[已.*?\]\s*/, '').trim();
+        if (!cleaned) return;
+        const snippet = cleaned.length > 180 ? `${cleaned.slice(0, 180)}...` : cleaned;
+        const res = addOrMergeMemoryItem(memoryStore, snippet, 'fact', 'pin');
+        setMemoryStore(res.store);
+        setPinnedIds((prev) => ({ ...prev, [msg.id]: true }));
+        await syncMemoryToLiveSession(res.store);
+        setMemoryNotice(res.added ? '📌 已加入小家人的長期記憶！' : '📌 此內容已在記憶庫中（已更新時間）');
+    }, [memoryStore, syncMemoryToLiveSession]);
+
+    const handleAddManualMemory = useCallback(async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!newMemoryContent.trim()) return;
+        const res = addOrMergeMemoryItem(memoryStore, newMemoryContent, newMemoryCategory, 'manual');
+        setMemoryStore(res.store);
+        setNewMemoryContent('');
+        await syncMemoryToLiveSession(res.store);
+        setMemoryNotice(res.added ? '✅ 已新增長期記憶' : '✅ 已更新相同記憶');
+    }, [memoryStore, newMemoryCategory, newMemoryContent, syncMemoryToLiveSession]);
+
+    const handleDeleteMemoryItem = useCallback((id: string) => {
+        setMemoryStore((prev) => ({
+            ...prev,
+            memories: prev.memories.filter((m) => m.id !== id),
+        }));
+    }, []);
+
+    const handleSaveEditMemory = useCallback(async (id: string) => {
+        const trimmed = editingMemoryText.trim();
+        if (!trimmed) return;
+        const nextStore: FamilyMemoryStore = {
+            ...memoryStore,
+            memories: memoryStore.memories.map((m) =>
+                m.id === id ? { ...m, content: trimmed, updatedAt: Date.now() } : m
+            ),
+        };
+        setMemoryStore(nextStore);
+        setEditingMemoryId(null);
+        setEditingMemoryText('');
+        await syncMemoryToLiveSession(nextStore);
+    }, [editingMemoryText, memoryStore, syncMemoryToLiveSession]);
+
+    const handleToggleAttachedProfile = useCallback(async (profileId: string) => {
+        const exists = memoryStore.attachedProfileIds.includes(profileId);
+        const nextIds = exists
+            ? memoryStore.attachedProfileIds.filter((id) => id !== profileId)
+            : [...memoryStore.attachedProfileIds, profileId];
+        const nextStore: FamilyMemoryStore = { ...memoryStore, attachedProfileIds: nextIds };
+        setMemoryStore(nextStore);
+        await syncMemoryToLiveSession(nextStore);
+    }, [memoryStore, syncMemoryToLiveSession]);
+
+    const handleExportMemory = useCallback(() => {
+        const blob = new Blob([JSON.stringify(memoryStore, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `XiaoJiaRen_Memory_${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setMemoryNotice('📥 已匯出小家人記憶備份檔 (.json)');
+    }, [memoryStore]);
+
+    const handleImportMemoryFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const res = mergeImportedMemory(memoryStore, text);
+            setMemoryStore(res.store);
+            await syncMemoryToLiveSession(res.store);
+            setMemoryNotice(`📤 匯入完成：新增 ${res.addedMemories} 條記憶、${res.addedEpisodes} 筆前情提要`);
+        } catch (err: any) {
+            setMemoryNotice(`⚠️ 匯入失敗：${err?.message || '檔案格式錯誤'}`);
+        } finally {
+            e.target.value = '';
+        }
+    }, [memoryStore, syncMemoryToLiveSession]);
 
     const syncLocationToLiveSession = useCallback(async (loc: UserLocation | null) => {
         if (!activeRef.current || !sessionRef.current) return;
@@ -255,6 +468,11 @@ const ChatView: React.FC = () => {
             }
 
             const candidates = getLiveModelCandidates(settings.geminiLiveModel);
+            liveMsgCountAtConnectRef.current = messagesRef.current.filter((m) => !m.isPartial).length;
+            const recentContextLines = messagesRef.current
+                .filter((m) => !m.isPartial && m.text.trim().length > 0)
+                .slice(-8)
+                .map((m) => `${m.role === 'user' ? '使用者' : '小家人'}: ${m.text}`);
 
             const attemptConnect = async (kIdx: number, mIdx: number) => {
                 if (userStoppedRef.current) return;
@@ -270,7 +488,7 @@ const ChatView: React.FC = () => {
                     },
                     inputAudioTranscription: {},
                     outputAudioTranscription: {},
-                    systemInstruction: buildSystemPrompt(userLocation, 'voice'),
+                    systemInstruction: buildSystemPrompt(userLocation, 'voice', memoryStore, profiles, recentContextLines),
                     tools: [{ googleSearch: {} }],
                 };
 
@@ -379,7 +597,7 @@ const ChatView: React.FC = () => {
             cleanupAudio();
             releaseWakeLock();
         }
-    }, [settings, selectedVoice, userLocation]);
+    }, [settings, selectedVoice, userLocation, memoryStore, profiles]);
 
     const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
         if (!audioContextRef.current) return;
@@ -590,7 +808,10 @@ const ChatView: React.FC = () => {
         modelSpeakingRef.current = false;
     }, []);
 
-    const disconnectLive = useCallback(() => {
+    const disconnectLive = useCallback((skipExtract = false) => {
+        const finalized = messagesRef.current.filter((m) => !m.isPartial);
+        const hadNewVoiceMessages = finalized.length - liveMsgCountAtConnectRef.current >= 2;
+
         userStoppedRef.current = true;
         activeRef.current = false;
         try { sessionRef.current?.close?.(); } catch {}
@@ -598,7 +819,11 @@ const ChatView: React.FC = () => {
         cleanupAudio();
         setConnectionState(ConnectionState.DISCONNECTED);
         releaseWakeLock();
-    }, [cleanupAudio, releaseWakeLock]);
+
+        if (!skipExtract && memoryStore.autoExtractEnabled && hadNewVoiceMessages) {
+            void runMemoryExtraction(finalized, false);
+        }
+    }, [cleanupAudio, releaseWakeLock, memoryStore.autoExtractEnabled, runMemoryExtraction]);
 
     const toggleConnection = useCallback(() => {
         if (connectionState === ConnectionState.CONNECTED || connectionState === ConnectionState.CONNECTING) {
@@ -640,7 +865,7 @@ const ChatView: React.FC = () => {
                 role: m.role === 'user' ? 'user' as const : 'model' as const,
                 parts: [{ text: m.text }]
             }));
-            const systemInstruction = buildSystemPrompt(userLocation, 'text');
+            const systemInstruction = buildSystemPrompt(userLocation, 'text', memoryStore, profiles);
             const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
 
             const loadingId = `loading-${Date.now()}`;
@@ -714,7 +939,7 @@ const ChatView: React.FC = () => {
         } catch (e) {
             console.error('Failed to send text:', e);
         }
-    }, [messages, settings, userLocation]);
+    }, [messages, settings, userLocation, memoryStore, profiles]);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -752,11 +977,36 @@ const ChatView: React.FC = () => {
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        {/* Memory Button */}
+                        <button
+                            onClick={() => {
+                                setShowMemoryPanel(!showMemoryPanel);
+                                setShowLocationPanel(false);
+                                setShowVoicePanel(false);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 transition-all ${
+                                showMemoryPanel
+                                    ? 'bg-purple-500/20 text-purple-800 dark:text-purple-200 border border-purple-500/40'
+                                    : (memoryStore.memories.length > 0 || memoryStore.userNickname || memoryStore.attachedProfileIds.length > 0)
+                                        ? 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-200 border border-indigo-500/35 hover:bg-indigo-500/25'
+                                        : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'
+                            }`}
+                            title="設定小家人的長期記憶、前情提要與掛載知識庫"
+                        >
+                            <span>🧠</span>
+                            <span>記憶</span>
+                            {(memoryStore.memories.length + memoryStore.attachedProfileIds.length) > 0 && (
+                                <span className="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary text-xs font-mono">
+                                    {memoryStore.memories.length + memoryStore.attachedProfileIds.length}
+                                </span>
+                            )}
+                        </button>
                         {/* Location Button */}
                         <button
                             onClick={() => {
                                 setShowLocationPanel(!showLocationPanel);
+                                setShowMemoryPanel(false);
                                 setShowVoicePanel(false);
                                 if (!manualLocationInput && userLocation?.label) {
                                     setManualLocationInput(userLocation.label);
@@ -779,6 +1029,7 @@ const ChatView: React.FC = () => {
                             onClick={() => {
                                 setShowVoicePanel(!showVoicePanel);
                                 setShowLocationPanel(false);
+                                setShowMemoryPanel(false);
                             }}
                             className={`p-2 rounded-lg transition-all ${showVoicePanel ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'}`}
                             title="語音設定"
@@ -789,19 +1040,287 @@ const ChatView: React.FC = () => {
                         {/* New Chat */}
                         {messages.length > 0 && (
                             <button
-                                onClick={() => {
-                                    disconnectLive();
+                                onClick={async () => {
+                                    const snapshot = [...messages];
+                                    disconnectLive(true);
+                                    if (memoryStore.autoExtractEnabled && snapshot.filter((m) => !m.isPartial).length >= 2) {
+                                        void runMemoryExtraction(snapshot, false);
+                                    }
                                     setMessages([]);
+                                    saveFamilyChatHistory([]);
                                     setShowSuggestions(true);
                                 }}
                                 className="px-2.5 py-1.5 text-xs font-medium bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-lg hover:bg-zinc-300 dark:hover:bg-zinc-700 hover:text-content transition-colors"
-                                title="開啟新對話"
+                                title="清空目前對話畫面（已啟用自動記憶時會保留重點與前情摘要）"
                             >
                                 🔄 新對話
                             </button>
                         )}
                     </div>
                 </div>
+
+                {/* Memory Feedback Toast */}
+                {memoryNotice && (
+                    <div className="mt-2.5 px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs text-indigo-800 dark:text-indigo-200 flex items-center justify-between gap-2 animate-fade-in">
+                        <span>{memoryNotice}</span>
+                        <button type="button" onClick={() => setMemoryNotice(null)} className="text-zinc-600 dark:text-zinc-400 hover:text-content">✕</button>
+                    </div>
+                )}
+
+                {/* Long-Term Memory Management Panel */}
+                {showMemoryPanel && (
+                    <div className="mt-3 p-3.5 bg-background/95 border border-zinc-300 dark:border-zinc-700/80 rounded-xl space-y-4 max-h-[65dvh] overflow-y-auto custom-scrollbar animate-fade-in-up">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+                            <div>
+                                <span className="text-xs text-content font-bold">🧠 小家人的長期記憶庫</span>
+                                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">儲存在本地瀏覽器，語音與文字對話皆會永久記住</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={isExtractingMemory || messages.filter((m) => !m.isPartial).length < 2}
+                                    onClick={() => void runMemoryExtraction(messages, true)}
+                                    className="px-2.5 py-1 text-xs font-medium rounded-lg bg-primary/15 text-primary border border-primary/35 hover:bg-primary/25 disabled:opacity-40 transition-colors"
+                                    title="立即請 AI 從上方目前對話萃取值得長期記住的事實與摘要"
+                                >
+                                    {isExtractingMemory ? '✨ 整理中...' : '✨ 從目前對話整理記憶'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Basic Nickname & Background Notes */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                                <label htmlFor="family-nickname" className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">希望小家人怎麼稱呼你</label>
+                                <input
+                                    id="family-nickname"
+                                    type="text"
+                                    value={memoryStore.userNickname}
+                                    onChange={(e) => setMemoryStore((prev) => ({ ...prev, userNickname: e.target.value }))}
+                                    onBlur={() => void syncMemoryToLiveSession(memoryStore)}
+                                    placeholder="例：Jerry、老爸、媽媽"
+                                    className="w-full bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-primary"
+                                />
+                            </div>
+                            <div className="space-y-1 flex flex-col justify-end">
+                                <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer py-1.5">
+                                    <input
+                                        type="checkbox"
+                                        checked={memoryStore.autoExtractEnabled}
+                                        onChange={(e) => setMemoryStore((prev) => ({ ...prev, autoExtractEnabled: e.target.checked }))}
+                                        className="accent-primary w-4 h-4 rounded"
+                                    />
+                                    <span>結束語音通話／開新對話時自動整理記憶與摘要</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="family-notes" className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">個人背景與常用備忘（自由填寫）</label>
+                            <textarea
+                                id="family-notes"
+                                value={memoryStore.familyNotes}
+                                onChange={(e) => setMemoryStore((prev) => ({ ...prev, familyNotes: e.target.value }))}
+                                onBlur={() => void syncMemoryToLiveSession(memoryStore)}
+                                rows={2}
+                                placeholder="例：在台中上班，不吃牛肉與蝦蟹，喜歡簡短直接的回覆方式..."
+                                className="w-full bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-primary resize-none leading-relaxed"
+                            />
+                        </div>
+
+                        {/* Add New Structured Memory */}
+                        <form onSubmit={handleAddManualMemory} className="space-y-1.5">
+                            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">新增長期記憶條目</span>
+                            <div className="flex flex-col sm:flex-row gap-1.5">
+                                <select
+                                    value={newMemoryCategory}
+                                    onChange={(e) => setNewMemoryCategory(e.target.value as MemoryCategory)}
+                                    aria-label="記憶分類"
+                                    className="bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-primary shrink-0"
+                                >
+                                    {MEMORY_CATEGORIES.map((c) => (
+                                        <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
+                                    ))}
+                                </select>
+                                <input
+                                    type="text"
+                                    value={newMemoryContent}
+                                    onChange={(e) => setNewMemoryContent(e.target.value)}
+                                    placeholder="輸入要讓小家人永遠記住的事..."
+                                    className="flex-1 min-w-0 bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-primary"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={!newMemoryContent.trim()}
+                                    className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary/90 disabled:opacity-40 shrink-0"
+                                >
+                                    新增
+                                </button>
+                            </div>
+                        </form>
+
+                        {/* Memories List */}
+                        <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">已記住的條目 ({memoryStore.memories.length})</span>
+                                {memoryStore.memories.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (confirm('確定要清空所有長期記憶條目嗎？')) {
+                                                setMemoryStore((prev) => ({ ...prev, memories: [] }));
+                                            }
+                                        }}
+                                        className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-red-500"
+                                    >
+                                        全部清除
+                                    </button>
+                                )}
+                            </div>
+                            {memoryStore.memories.length === 0 ? (
+                                <p className="text-xs text-zinc-600 dark:text-zinc-400 italic py-2 text-center border border-dashed border-zinc-300 dark:border-zinc-800 rounded-lg">
+                                    尚未記錄條目，可在上方手動新增，或點選對話氣泡上的「📌 記住」加入
+                                </p>
+                            ) : (
+                                <div className="space-y-1.5 max-h-40 overflow-y-auto custom-scrollbar pr-1">
+                                    {memoryStore.memories.map((item) => (
+                                        <div key={item.id} className="flex items-start justify-between gap-2 p-2 rounded-lg bg-surface/90 border border-zinc-200 dark:border-zinc-800">
+                                            {editingMemoryId === item.id ? (
+                                                <div className="flex-1 flex gap-1.5">
+                                                    <input
+                                                        type="text"
+                                                        value={editingMemoryText}
+                                                        onChange={(e) => setEditingMemoryText(e.target.value)}
+                                                        className="flex-1 bg-background border border-primary rounded px-2 py-1 text-xs text-content outline-none"
+                                                        autoFocus
+                                                    />
+                                                    <button type="button" onClick={() => void handleSaveEditMemory(item.id)} className="px-2 py-1 text-xs bg-primary text-white rounded">儲存</button>
+                                                    <button type="button" onClick={() => setEditingMemoryId(null)} className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">取消</button>
+                                                </div>
+                                            ) : (
+                                                <>
+                                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            <span className="text-xs px-1.5 py-0.2 rounded bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-medium">
+                                                                {getCategoryLabel(item.category)}
+                                                            </span>
+                                                            <span className="text-xs text-zinc-600 dark:text-zinc-400">
+                                                                {item.source === 'pin' ? '📌 釘選' : item.source === 'auto' ? '✨ 自動萃取' : '✏️ 手動'}
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-xs text-content leading-relaxed break-words">{item.content}</p>
+                                                    </div>
+                                                    <div className="flex items-center gap-1 shrink-0">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingMemoryId(item.id);
+                                                                setEditingMemoryText(item.content);
+                                                            }}
+                                                            className="p-1 text-zinc-600 dark:text-zinc-400 hover:text-primary rounded"
+                                                            title="編輯"
+                                                            aria-label="編輯記憶"
+                                                        >
+                                                            ✏️
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteMemoryItem(item.id)}
+                                                            className="p-1 text-zinc-600 dark:text-zinc-400 hover:text-red-500 rounded"
+                                                            title="刪除"
+                                                            aria-label="刪除記憶"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    </div>
+                                                </>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Episode Summaries */}
+                        {memoryStore.episodes.length > 0 && (
+                            <div className="space-y-1.5">
+                                <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">💬 最近對話前情提要 ({memoryStore.episodes.length})</span>
+                                <div className="space-y-1 max-h-28 overflow-y-auto custom-scrollbar pr-1">
+                                    {memoryStore.episodes.map((ep) => (
+                                        <div key={ep.id} className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface/70 border border-zinc-200 dark:border-zinc-800 text-xs">
+                                            <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                                                <span className="font-mono text-zinc-500 dark:text-zinc-400 mr-1.5">[{ep.dateStr}]</span>
+                                                {ep.summary}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMemoryStore((prev) => ({ ...prev, episodes: prev.episodes.filter((e) => e.id !== ep.id) }))}
+                                                className="text-zinc-500 hover:text-red-500 shrink-0"
+                                                title="移除此摘要"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Attach Left-Sidebar Knowledge Base Profiles */}
+                        <div className="space-y-1.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">📂 掛載左側「知識庫管理」文件供小家人參考</span>
+                            <div className="flex flex-wrap gap-1.5">
+                                {profiles.map((p) => {
+                                    const isAttached = memoryStore.attachedProfileIds.includes(p.id);
+                                    return (
+                                        <button
+                                            key={p.id}
+                                            type="button"
+                                            onClick={() => void handleToggleAttachedProfile(p.id)}
+                                            className={`px-2.5 py-1 rounded-lg border text-xs transition-all flex items-center gap-1.5 ${
+                                                isAttached
+                                                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-800 dark:text-emerald-200 font-semibold'
+                                                    : 'bg-surface border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-primary/50'
+                                            }`}
+                                        >
+                                            <span>{isAttached ? '✅' : '➕'}</span>
+                                            <span>{p.name}</span>
+                                            <span className="text-zinc-500 dark:text-zinc-400 font-mono">({p.documents.length}檔)</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Export / Import Backup */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <span className="text-xs text-zinc-600 dark:text-zinc-400">手機 ↔ 電腦可透過檔案轉移記憶</span>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    ref={importFileRef}
+                                    type="file"
+                                    accept=".json,application/json"
+                                    onChange={handleImportMemoryFile}
+                                    className="hidden"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => importFileRef.current?.click()}
+                                    className="px-2.5 py-1 rounded-lg bg-surface border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-content hover:border-primary transition-colors"
+                                >
+                                    📤 匯入記憶
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleExportMemory}
+                                    className="px-2.5 py-1 rounded-lg bg-surface border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-content hover:border-primary transition-colors"
+                                >
+                                    📥 匯出備份
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 {/* Location Panel */}
                 {showLocationPanel && (
@@ -977,6 +1496,20 @@ const ChatView: React.FC = () => {
                                         {msg.role === 'user' && !msg.isPartial && (
                                             <span className="text-xs text-purple-700 dark:text-purple-300" aria-hidden="true">🎤</span>
                                         )}
+                                        {!msg.isPartial && msg.text.trim() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => void handlePinMessageMemory(msg)}
+                                                className={`text-xs px-1.5 py-0.5 rounded transition-colors ${
+                                                    pinnedIds[msg.id]
+                                                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
+                                                        : 'text-zinc-500 dark:text-zinc-400 hover:text-primary hover:bg-primary/10'
+                                                }`}
+                                                title="把這段重點存入小家人的長期記憶"
+                                            >
+                                                {pinnedIds[msg.id] ? '📌 已記住' : '📌 記住'}
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -1035,7 +1568,7 @@ const ChatView: React.FC = () => {
                 </p>
 
                 {/* Text input — always available */}
-                <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-2 pb-8 md:py-2 md:pb-3">
+                <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:py-2 md:pb-3">
                     <div className="relative flex items-center">
                         <input
                             ref={inputRef}
