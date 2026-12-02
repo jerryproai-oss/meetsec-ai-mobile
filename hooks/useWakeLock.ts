@@ -12,92 +12,120 @@ export function useWakeLock() {
     const silentAudioRef = useRef<HTMLAudioElement | null>(null);
     const isActiveRef = useRef(false);
 
+    const acquireScreenWakeLock = useCallback(async () => {
+        if (!isActiveRef.current || document.visibilityState !== 'visible') return;
+        if (!('wakeLock' in navigator) || wakeLockRef.current) return;
+
+        try {
+            const lock = await (navigator as any).wakeLock.request('screen');
+            if (!isActiveRef.current) {
+                lock.release().catch(() => {});
+                return;
+            }
+            wakeLockRef.current = lock;
+            console.log('[WakeLock] Screen Wake Lock acquired');
+
+            lock.addEventListener('release', () => {
+                // Must clear ref on release so visibilitychange can re-acquire later
+                if (wakeLockRef.current === lock) {
+                    wakeLockRef.current = null;
+                }
+                console.log('[WakeLock] Screen Wake Lock released');
+                if (isActiveRef.current && document.visibilityState === 'visible') {
+                    acquireScreenWakeLock();
+                }
+            });
+        } catch (err) {
+            console.warn('[WakeLock] Screen Wake Lock not available:', err);
+        }
+    }, []);
+
+    const handleVisibilityChange = useCallback(() => {
+        if (document.visibilityState === 'visible' && isActiveRef.current) {
+            acquireScreenWakeLock();
+            silentAudioRef.current?.play().catch(() => {});
+        }
+    }, [acquireScreenWakeLock]);
+
     // 請求 Wake Lock
     const requestWakeLock = useCallback(async () => {
         if (isActiveRef.current) return;
         isActiveRef.current = true;
 
-        // 策略 1: Screen Wake Lock API
-        try {
-            if ('wakeLock' in navigator) {
-                wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
-                console.log('[WakeLock] Screen Wake Lock acquired');
-
-                // 螢幕重新可見時自動重新取得
-                wakeLockRef.current?.addEventListener('release', () => {
-                    console.log('[WakeLock] Screen Wake Lock released');
-                    if (isActiveRef.current) {
-                        // 重新取得
-                        (navigator as any).wakeLock.request('screen')
-                            .then((lock: WakeLockSentinel) => {
-                                wakeLockRef.current = lock;
-                                console.log('[WakeLock] Screen Wake Lock re-acquired');
-                            })
-                            .catch(() => {});
-                    }
-                });
-            }
-        } catch (err) {
-            console.warn('[WakeLock] Screen Wake Lock not available:', err);
-        }
-
-        // 策略 2: 靜音 Audio 播放 (防止瀏覽器暫停 JS)
+        // 策略 1 (優先於 await，保留 iOS Safari 用戶手勢權限): 靜音 Audio 保活
         try {
             if (!silentAudioRef.current) {
                 const audio = new Audio();
-                // 產生一小段靜音 WAV (最小有效 WAV)
                 const silentWav = createSilentWav();
                 audio.src = URL.createObjectURL(new Blob([silentWav], { type: 'audio/wav' }));
                 audio.loop = true;
-                audio.volume = 0.001; // 幾乎無聲
+                audio.setAttribute('playsinline', '');
+                audio.volume = 0.001;
                 silentAudioRef.current = audio;
             }
-            await silentAudioRef.current.play();
-            console.log('[WakeLock] Silent audio playback started');
+            const playPromise = silentAudioRef.current.play();
+            if (playPromise && typeof playPromise.then === 'function') {
+                playPromise
+                    .then(() => console.log('[WakeLock] Silent audio playback started'))
+                    .catch((err) => console.warn('[WakeLock] Silent audio fallback failed:', err));
+            }
         } catch (err) {
             console.warn('[WakeLock] Silent audio fallback failed:', err);
         }
 
-        // 策略 3: 頁面可見性變更時重新取得
+        // 策略 2: Media Session 標記為音訊進行中，降低行動裝置背景降頻休眠機率
+        try {
+            if ('mediaSession' in navigator) {
+                if (typeof MediaMetadata !== 'undefined') {
+                    navigator.mediaSession.metadata = new MediaMetadata({
+                        title: 'MeetSec-AI 錄音／語音進行中',
+                        artist: 'MeetSec-AI',
+                    });
+                }
+                navigator.mediaSession.playbackState = 'playing';
+            }
+        } catch {
+            // Ignore unsupported MediaSession metadata errors
+        }
+
+        // 策略 3: Screen Wake Lock API (保持螢幕常亮，防止自動休眠)
+        await acquireScreenWakeLock();
+
+        // 策略 4: 頁面重新可見／切回前景時自動重新取得 Wake Lock 與音訊保活
         document.addEventListener('visibilitychange', handleVisibilityChange);
-    }, []);
+        window.addEventListener('focus', handleVisibilityChange);
+        window.addEventListener('pageshow', handleVisibilityChange);
+    }, [acquireScreenWakeLock, handleVisibilityChange]);
 
     // 釋放 Wake Lock
     const releaseWakeLock = useCallback(() => {
         isActiveRef.current = false;
 
-        // 釋放 Screen Wake Lock
         if (wakeLockRef.current) {
-            wakeLockRef.current.release().catch(() => {});
+            const lock = wakeLockRef.current;
             wakeLockRef.current = null;
+            lock.release().catch(() => {});
             console.log('[WakeLock] Screen Wake Lock released manually');
         }
 
-        // 停止靜音播放
         if (silentAudioRef.current) {
             silentAudioRef.current.pause();
             silentAudioRef.current.currentTime = 0;
             console.log('[WakeLock] Silent audio stopped');
         }
 
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-    }, []);
-
-    const handleVisibilityChange = useCallback(() => {
-        if (document.visibilityState === 'visible' && isActiveRef.current) {
-            // 頁面重新可見時，重新取得 Wake Lock
-            if ('wakeLock' in navigator && !wakeLockRef.current) {
-                (navigator as any).wakeLock.request('screen')
-                    .then((lock: WakeLockSentinel) => {
-                        wakeLockRef.current = lock;
-                        console.log('[WakeLock] Re-acquired on visibility change');
-                    })
-                    .catch(() => {});
+        try {
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'none';
             }
-            // 重新播放靜音音訊
-            silentAudioRef.current?.play().catch(() => {});
+        } catch {
+            // Ignore
         }
-    }, []);
+
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('focus', handleVisibilityChange);
+        window.removeEventListener('pageshow', handleVisibilityChange);
+    }, [handleVisibilityChange]);
 
     // 組件卸載時清理
     useEffect(() => {
@@ -109,7 +137,7 @@ export function useWakeLock() {
                 if (src.startsWith('blob:')) URL.revokeObjectURL(src);
             }
         };
-    }, []);
+    }, [releaseWakeLock]);
 
     return { requestWakeLock, releaseWakeLock };
 }

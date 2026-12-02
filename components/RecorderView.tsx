@@ -59,13 +59,15 @@ const RecorderTab: React.FC = () => {
         }
     }, [settings.selectedMicrophoneId]);
 
-    // Reset summary when starting new recording
+    // Reset summary when starting new recording; ensure wake lock releases if OS stops recording
     useEffect(() => {
         if (isRecording) {
             setSummaryResult(null);
             setAnalysisError(null);
+        } else {
+            releaseWakeLock();
         }
-    }, [isRecording]);
+    }, [isRecording, releaseWakeLock]);
 
     const formatTime = (seconds: number) => {
         const h = Math.floor(seconds / 3600);
@@ -267,12 +269,18 @@ const RecorderTab: React.FC = () => {
                     )}
                 </div>
 
+                {isRecording && (
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 text-center max-w-sm leading-relaxed">
+                        💡 系統已啟用螢幕防休眠；手機瀏覽器錄音請保持螢幕開啟，避免按電源鍵鎖定螢幕導致系統中止麥克風。
+                    </p>
+                )}
+
                 {isRecordingProcessing && (
                     <div className="text-primary text-sm font-medium animate-pulse">正在處理錄音檔案...</div>
                 )}
 
                 {error && (
-                    <div role="alert" className="w-full text-center p-3 bg-red-500/10 border border-red-500/40 rounded-xl text-red-600 dark:text-red-300 text-sm animate-fade-in-up">{error}</div>
+                    <div role="alert" className="w-full text-center p-3 bg-red-500/10 border border-red-500/40 rounded-xl text-red-600 dark:text-red-300 text-sm leading-relaxed animate-fade-in-up">{error}</div>
                 )}
             </div>
 

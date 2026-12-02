@@ -149,9 +149,14 @@ export class GeminiLiveService {
       // Reuse existing AudioContext if available (crucial for retries outside user gesture)
       if (!this.audioContext || this.audioContext.state === 'closed') {
         this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-      } else if (this.audioContext.state === 'suspended') {
+      } else if (this.audioContext.state !== 'running') {
         await this.audioContext.resume();
       }
+      this.audioContext.onstatechange = () => {
+        if (this.active && this.audioContext && this.audioContext.state !== 'running' && this.audioContext.state !== 'closed' && document.visibilityState === 'visible') {
+          this.audioContext.resume().catch(() => {});
+        }
+      };
 
       const audioConstraints = {
         echoCancellation: true,
@@ -184,11 +189,18 @@ export class GeminiLiveService {
 
       this.recordedChunks = [];
       try {
-        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-          ? 'audio/webm;codecs=opus'
-          : 'audio/webm';
+        const mimeCandidates = [
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/mp4;codecs=mp4a.40.2',
+          'audio/mp4',
+        ];
+        const mimeType = mimeCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
 
-        this.mediaRecorder = new MediaRecorder(combinedStream, { mimeType });
+        this.mediaRecorder = mimeType
+          ? new MediaRecorder(combinedStream, { mimeType })
+          : new MediaRecorder(combinedStream);
+        const resolvedMime = this.mediaRecorder.mimeType || mimeType || 'audio/webm';
 
         this.mediaRecorder.ondataavailable = (event) => {
           if (event.data.size > 0) {
@@ -197,7 +209,7 @@ export class GeminiLiveService {
         };
 
         this.mediaRecorder.onstop = () => {
-          const blob = new Blob(this.recordedChunks, { type: 'audio/webm' });
+          const blob = new Blob(this.recordedChunks, { type: resolvedMime });
           if (options.onSessionEnd) {
             options.onSessionEnd(blob);
             options.onStateChange(ConnectionState.DISCONNECTED); // Ensure state update on Stop
