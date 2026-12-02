@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { AppSettings, Message } from "../types";
+import { runWithGeminiFallback } from "../utils/geminiRetry";
 
 interface ContextFile {
     name: string;
@@ -309,50 +310,22 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
         const rawKeys = settings.apiKeys.gemini;
         if (!rawKeys) throw new Error("請先在設定中輸入 Gemini API Key。");
 
-        const keys = rawKeys.split(/[,;\n]+/).map(k => k.trim()).filter(k => k.length > 0);
-        if (keys.length === 0) throw new Error("無效的 Gemini API Key");
-
-        const executeGemini = async (key: string, model: string): Promise<string> => {
-            // console.log(`[Gemini Analysis] Model: ${model} Key: ...${key.slice(-4)}`);
-            const ai = new GoogleGenAI({ apiKey: key });
-            const response = await ai.models.generateContent({
-                model: model,
-                contents: {
-                    role: 'user',
-                    parts: [{ text: prompt }]
-                }
-            });
-            return response.text || "Gemini 未回傳任何內容。";
-        };
-
-        const tryKeysForModel = async (model: string): Promise<string | null> => {
-            for (const key of keys) {
-                try {
-                    return await executeGemini(key, model);
-                } catch (err: any) {
-                    const msg = err.message || '';
-                    if (msg.includes('429') || msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) {
-                        console.warn(`[Gemini] Key ...${key.slice(-4)} quota exhausted on ${model}. Trying next...`);
-                        continue;
-                    }
-                    throw err; // Other errors (400, 500) fail fast usually
-                }
-            }
-            return null; // All keys exhausted for this model
-        };
-
-        // 1. Try Primary Model (user setting or default 3.8-flash)
         const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
-        let result = await tryKeysForModel(primaryModel);
-        if (result) return result;
-
-        // 2. Fallback to gemini-3.5-flash-lite (or gemini-3.8-flash if primary was lite)
-        const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
-        console.warn(`[Gemini] All keys failed on ${primaryModel}. Falling back to ${fallbackModel}...`);
-        result = await tryKeysForModel(fallbackModel);
-        if (result) return result;
-
-        throw new Error("Gemini 配額不足 (所有 Key 皆已耗盡)。請稍後再試。");
+        return await runWithGeminiFallback({
+            rawKeys,
+            primaryModel,
+            actionLabel: 'Gemini 分析失敗',
+            task: async (ai, _key, model) => {
+                const response = await ai.models.generateContent({
+                    model,
+                    contents: {
+                        role: 'user',
+                        parts: [{ text: prompt }]
+                    }
+                });
+                return response.text || "Gemini 未回傳任何內容。";
+            }
+        });
     }
 
     throw new Error(`供應商 ${settings.provider} 尚未實作。`);

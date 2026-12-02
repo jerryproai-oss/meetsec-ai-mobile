@@ -6,6 +6,7 @@ import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 import { ConnectionState } from '../types';
 import { downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { runWithGeminiFallback } from '../utils/geminiRetry';
 
 interface TranslationEntry {
     id: string;
@@ -478,35 +479,26 @@ const TranslatorView: React.FC = () => {
         const prompt = `You are a professional translator.\n\n## CRITICAL RULE:\nYou MUST translate into ${tgtName} (${tgtHint}).\nDo NOT translate into English or any other language.\nThe output MUST be written entirely in ${tgtName}.\n\n## Task:\nTranslate the following text from ${srcName} into ${tgtName}.\n\n## Rules:\n- Output ONLY the translated text in ${tgtName}, nothing else.\n- Do NOT add any explanations, notes, or annotations.\n- Maintain the original tone and formality.\n\n## Text to translate:\n${text}`;
 
         const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
-        const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
-        const modelsToTry = [primaryModel, fallbackModel];
 
         let translated = '';
         let success = false;
 
-        for (const modelName of modelsToTry) {
-            for (const key of keys) {
-                try {
-                    const ai = new GoogleGenAI({ apiKey: key });
+        try {
+            translated = await runWithGeminiFallback({
+                rawKeys: settings.apiKeys.gemini,
+                primaryModel,
+                actionLabel: '翻譯失敗',
+                task: async (ai, _key, modelName) => {
                     const response = await ai.models.generateContent({
                         model: modelName,
                         contents: prompt,
                     });
-                    translated = response.text?.trim() || '翻譯失敗';
-                    success = true;
-                    break;
-                } catch (err: any) {
-                    const msg = err?.message || '';
-                    if (msg.includes('429') || msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) continue;
-                    translated = `錯誤: ${msg}`;
-                    break;
-                }
-            }
-            if (success || translated) break;
-        }
-
-        if (!success && !translated) {
-            translated = '所有 API Key 額度已耗盡，請新增更多 Key。';
+                    return response.text?.trim() || '翻譯失敗';
+                },
+            });
+            success = true;
+        } catch (err: any) {
+            translated = err?.message || '暫時無法翻譯，請稍後再試。';
         }
 
         const entry: TranslationEntry = {

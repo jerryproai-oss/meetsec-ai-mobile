@@ -4,6 +4,7 @@ import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
 import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 import { UserLocation, loadUserLocation, saveUserLocation, detectCurrentLocation } from '../utils/locationUtils';
+import { runWithGeminiFallback } from '../utils/geminiRetry';
 import { ConnectionState } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
 
@@ -641,8 +642,6 @@ const ChatView: React.FC = () => {
             }));
             const systemInstruction = buildSystemPrompt(userLocation, 'text');
             const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
-            const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
-            const modelsToTry = [primaryModel, fallbackModel];
 
             const loadingId = `loading-${Date.now()}`;
             setMessages(prev => [...prev, {
@@ -653,13 +652,12 @@ const ChatView: React.FC = () => {
                 isPartial: true,
             }]);
 
-            let replied = false;
-            let lastErrMsg = '';
-
-            for (const modelName of modelsToTry) {
-                for (const key of keys) {
-                    try {
-                        const ai = new GoogleGenAI({ apiKey: key });
+            try {
+                const { reply, sources } = await runWithGeminiFallback({
+                    rawKeys: settings.apiKeys.gemini,
+                    primaryModel,
+                    actionLabel: '小家人回覆失敗',
+                    task: async (ai, _key, modelName) => {
                         const response = await ai.models.generateContent({
                             model: modelName,
                             config: {
@@ -671,31 +669,21 @@ const ChatView: React.FC = () => {
                                 { role: 'user', parts: [{ text: text.trim() }] },
                             ],
                         });
-                        const reply = response.text?.trim() || '抱歉，我剛剛走神了...再說一次好嗎？ 😅';
-                        const sources = extractGroundingSources(response.candidates?.[0]?.groundingMetadata);
-                        setMessages(prev => prev.map(m =>
-                            m.id === loadingId
-                                ? { id: (Date.now() + 1).toString(), role: 'ai', text: reply, timestamp: Date.now(), sources }
-                                : m
-                        ));
-                        replied = true;
-                        break;
-                    } catch (err: any) {
-                        const msg = err?.message || '';
-                        lastErrMsg = msg;
-                        if (msg.includes('429') || msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) {
-                            continue;
-                        }
-                        break;
-                    }
-                }
-                if (replied) break;
-            }
-
-            if (!replied) {
+                        return {
+                            reply: response.text?.trim() || '抱歉，我剛剛走神了...再說一次好嗎？ 😅',
+                            sources: extractGroundingSources(response.candidates?.[0]?.groundingMetadata),
+                        };
+                    },
+                });
                 setMessages(prev => prev.map(m =>
                     m.id === loadingId
-                        ? { id: (Date.now() + 1).toString(), role: 'ai', text: `哎呀，出了點小問題：${lastErrMsg || '配額已滿，請稍後再試'} 😢`, timestamp: Date.now() }
+                        ? { id: (Date.now() + 1).toString(), role: 'ai', text: reply, timestamp: Date.now(), sources }
+                        : m
+                ));
+            } catch (err: any) {
+                setMessages(prev => prev.map(m =>
+                    m.id === loadingId
+                        ? { id: (Date.now() + 1).toString(), role: 'ai', text: `哎呀，${err?.message || '暫時無法連線，請稍後再試'} 😢`, timestamp: Date.now() }
                         : m
                 ));
             }

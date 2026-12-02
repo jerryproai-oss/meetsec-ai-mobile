@@ -1,5 +1,5 @@
-import { GoogleGenAI } from "@google/genai";
 import { AppSettings } from "../types";
+import { runWithGeminiFallback } from "../utils/geminiRetry";
 
 /**
  * Universal Transcription Service
@@ -43,34 +43,24 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
     throw new Error("請先設定 Gemini API Key");
   }
 
-  // Parse keys (comma or newline separated)
-  const keys = rawKeys.split(/[,;\n]+/).map(k => k.trim()).filter(k => k.length > 0);
-  if (keys.length === 0) throw new Error("無效的 API Key");
+  // MimeType Fallback
+  let mimeType = file.type;
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  if (!mimeType || mimeType === 'audio/x-m4a' || mimeType === '') {
+    const map: Record<string, string> = {
+      'mp3': 'audio/mp3', 'wav': 'audio/wav', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
+      'flac': 'audio/flac', 'ogg': 'audio/ogg', 'webm': 'audio/webm'
+    };
+    mimeType = map[ext || ''] || 'audio/mp3';
+  }
 
-  // Helper: Try a specific key and model
-  const executeTranscribe = async (key: string, model: string, retryCount = 0): Promise<string> => {
-    
-    // MimeType Fallback
-    let mimeType = file.type;
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!mimeType || mimeType === 'audio/x-m4a' || mimeType === '') {
-      const map: Record<string, string> = {
-        'mp3': 'audio/mp3', 'wav': 'audio/wav', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
-        'flac': 'audio/flac', 'ogg': 'audio/ogg', 'webm': 'audio/webm'
-      };
-      mimeType = map[ext || ''] || 'audio/mp3';
-    }
+  const languageInstruction = settings.recordingLanguage === 'ja-JP'
+    ? "The audio is in Japanese. Transcribe in Japanese."
+    : settings.recordingLanguage === 'en-US'
+      ? "The audio is in English. Transcribe in English."
+      : "The audio is in Traditional Chinese (Taiwan). Transcribe in Traditional Chinese.";
 
-    const ai = new GoogleGenAI({ apiKey: key });
-
-    // System Prompt
-    const languageInstruction = settings.recordingLanguage === 'ja-JP'
-      ? "The audio is in Japanese. Transcribe in Japanese."
-      : settings.recordingLanguage === 'en-US'
-        ? "The audio is in English. Transcribe in English."
-        : "The audio is in Traditional Chinese (Taiwan). Transcribe in Traditional Chinese.";
-
-    const systemPrompt = `
+  const systemPrompt = `
       You are an expert audio transcriber specializing in **Speaker Diarization**.
       **Context**: ${languageInstruction}
       **CRITICAL RULES**: 
@@ -80,65 +70,72 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
       DO NOT output a single massive block of text.
     `;
 
-    const INLINE_THRESHOLD = 15 * 1024 * 1024; // 15MB - safe for Base64 inline
+  const INLINE_THRESHOLD = 15 * 1024 * 1024; // 15MB - safe for Base64 inline
+  const isInline = file.size <= INLINE_THRESHOLD;
 
-    console.log(`[Gemini Transcribe] ${file.name} (${mimeType}, ${(file.size / 1024 / 1024).toFixed(1)}MB) Model: ${model} Key: ...${key.slice(-4)} Mode: ${file.size > INLINE_THRESHOLD ? 'File API' : 'Inline'}`);
+  // Read small audio once; reuse across retries & fallback models
+  const cachedBase64 = isInline
+    ? await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve((reader.result as string).split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      })
+    : null;
 
-    try {
+  // Cache uploaded File API URI per API key across fallback models
+  const uploadedFileUriByKey = new Map<string, string>();
+
+  const primaryModel = settings.geminiTranscriptionModel || 'gemini-3.8-flash';
+
+  return await runWithGeminiFallback({
+    rawKeys,
+    primaryModel,
+    actionLabel: 'Gemini 轉錄失敗',
+    task: async (ai, key, model) => {
+      console.log(`[Gemini Transcribe] ${file.name} (${mimeType}, ${(file.size / 1024 / 1024).toFixed(1)}MB) Model: ${model} Key: ...${key.slice(-4)} Mode: ${isInline ? 'Inline' : 'File API'}`);
+
       let contentParts: any[];
-
-      if (file.size <= INLINE_THRESHOLD) {
-        // --- Small file: Inline Base64 (fast, no extra upload step) ---
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const result = reader.result as string;
-            const base64 = result.split(',')[1];
-            resolve(base64);
-          };
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-
+      if (isInline && cachedBase64) {
         contentParts = [
-          { inlineData: { mimeType, data: base64Data } },
+          { inlineData: { mimeType, data: cachedBase64 } },
           { text: systemPrompt }
         ];
       } else {
-        // --- Large file: Upload via Gemini File API ---
-        console.log(`[Gemini File API] Uploading ${file.name} (${(file.size / 1024 / 1024).toFixed(1)}MB)...`);
-
-        const uploadResult = await ai.files.upload({
-          file: file,
-          config: { mimeType: mimeType }
-        });
-
-        const fileUri = uploadResult.uri;
+        let fileUri = uploadedFileUriByKey.get(key);
         if (!fileUri) {
-          throw new Error("Gemini File API 上傳失敗：未取得 file URI");
-        }
-
-        // Wait for file to be processed (ACTIVE state)
-        let fileState = uploadResult.state;
-        let fileName = uploadResult.name;
-        let waitAttempts = 0;
-        const MAX_WAIT = 60; // Max 60 attempts (about 2 minutes)
-
-        while (fileState === 'PROCESSING' && waitAttempts < MAX_WAIT) {
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          waitAttempts++;
-          if (fileName) {
-            const status = await ai.files.get({ name: fileName });
-            fileState = status.state;
-            console.log(`[Gemini File API] Processing... (${waitAttempts}/${MAX_WAIT}) State: ${fileState}`);
+          console.log(`[Gemini File API] Uploading ${file.name} (${(file.size / 1024 / 1024).toFixed(1)}MB)...`);
+          const uploadResult = await ai.files.upload({
+            file,
+            config: { mimeType }
+          });
+          fileUri = uploadResult.uri;
+          if (!fileUri) {
+            throw new Error("Gemini File API 上傳失敗：未取得 file URI");
           }
-        }
 
-        if (fileState !== 'ACTIVE') {
-          throw new Error(`Gemini File API 檔案處理逾時或失敗 (State: ${fileState})。請稍後重試。`);
-        }
+          let fileState = uploadResult.state;
+          const fileName = uploadResult.name;
+          let waitAttempts = 0;
+          const MAX_WAIT = 60;
 
-        console.log(`[Gemini File API] File ready: ${fileUri}`);
+          while (fileState === 'PROCESSING' && waitAttempts < MAX_WAIT) {
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            waitAttempts++;
+            if (fileName) {
+              const status = await ai.files.get({ name: fileName });
+              fileState = status.state;
+              console.log(`[Gemini File API] Processing... (${waitAttempts}/${MAX_WAIT}) State: ${fileState}`);
+            }
+          }
+
+          if (fileState !== 'ACTIVE') {
+            throw new Error(`Gemini File API 檔案處理逾時或失敗 (State: ${fileState})。請稍後重試。`);
+          }
+
+          uploadedFileUriByKey.set(key, fileUri);
+          console.log(`[Gemini File API] File ready: ${fileUri}`);
+        }
 
         contentParts = [
           { fileData: { mimeType, fileUri } },
@@ -147,67 +144,12 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
       }
 
       const response = await ai.models.generateContent({
-        model: model,
-        contents: {
-          parts: contentParts
-        }
+        model,
+        contents: { parts: contentParts }
       });
       return response.text || "無法識別音訊內容 (Gemini returned empty).";
-
-    } catch (error: any) {
-      const msg = error.message || '';
-      console.warn(`[Gemini Error] ${model} failed:`, msg);
-
-      // Check for Quota/Rate Limit Errors
-      if (msg.includes('429') || msg.includes('Quota') || msg.includes('Resource has been exhausted')) {
-        throw new Error('QUOTA_EXCEEDED');
-      }
-      throw error;
     }
-  };
-
-  // Rotation Logic
-  let lastError = null;
-
-  // Try Primary Model (gemini-3.8-flash) with all keys
-  const primaryModel = settings.geminiTranscriptionModel || 'gemini-3.8-flash';
-
-  for (const key of keys) {
-    try {
-      return await executeTranscribe(key, primaryModel);
-    } catch (err: any) {
-      if (err.message === 'QUOTA_EXCEEDED') {
-        console.warn(`Key ...${key.slice(-4)} exhausted on ${primaryModel}, trying next key...`);
-        lastError = err;
-        continue;
-      }
-      // If genuine error (not 429), maybe fail immediately or try next key? 
-      // Safe to try next key mostly.
-      lastError = err;
-      console.warn(`Key ...${key.slice(-4)} error: ${err.message}, trying next key...`);
-    }
-  }
-
-  // If we are here, all keys failed on Primary Model.
-  // Fallback to secondary stable model with separate quota pool
-  const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
-  console.warn(`All keys failed on ${primaryModel}. Attempting fallback to ${fallbackModel}...`);
-
-  for (const key of keys) {
-    try {
-      return await executeTranscribe(key, fallbackModel);
-    } catch (err: any) {
-      lastError = err;
-      if (err.message === 'QUOTA_EXCEEDED') continue;
-    }
-  }
-
-  // Final failure
-  if (lastError?.message === 'QUOTA_EXCEEDED') {
-    throw new Error(`Gemini 配額不足 (所有 Key 皆已耗盡)。請稍後再試，或使用 OpenAI / Local 模式。`);
-  }
-
-  throw new Error(`Gemini 轉錄失敗: ${lastError?.message || '未知錯誤'}`);
+  });
 };
 
 /**
