@@ -19,14 +19,15 @@ const Sidebar: React.FC = () => {
                     type={isVisible ? "text" : "password"}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 pr-16 text-[0.9em] focus:border-primary outline-none transition-all placeholder:text-zinc-600"
+                    className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg p-2 pr-16 text-sm text-content focus:border-primary outline-none transition-all placeholder:text-zinc-500 dark:placeholder:text-zinc-500"
                     placeholder={placeholder}
                 />
-                <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-zinc-900/80 px-1 rounded-md backdrop-blur-sm opacity-60 group-hover/input:opacity-100 transition-opacity">
+                <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-surface/90 dark:bg-zinc-900/80 px-1 rounded-md backdrop-blur-sm opacity-75 group-hover/input:opacity-100 transition-opacity">
                     <button
                         onClick={() => setIsVisible(!isVisible)}
-                        className="p-1.5 text-zinc-500 hover:text-zinc-300 rounded-md hover:bg-zinc-800 transition-colors"
+                        className="p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-content rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors"
                         title={isVisible ? "隱藏" : "顯示"}
+                        aria-label={isVisible ? "隱藏金鑰" : "顯示金鑰"}
                     >
                         {isVisible ? (
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" /></svg>
@@ -267,10 +268,10 @@ const Sidebar: React.FC = () => {
             <div
                 ref={sidebarRef}
                 className={`
-                    glass 
+                    glass
                     fixed bottom-0 left-0 w-full h-[95dvh] rounded-t-2xl z-[200] transition-transform duration-300 transform translate-y-0
-                    md:relative md:translate-y-0 md:h-full md:w-auto md:rounded-none md:border-r md:border-white/10 md:bg-black/20
-                    flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.5)]
+                    md:relative md:translate-y-0 md:h-full md:w-auto md:rounded-none md:border-r md:border-zinc-200 dark:md:border-white/10
+                    flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.35)] md:shadow-none
                 `}
                 style={{
                     width: window.innerWidth >= 768 ? width : '100%'
@@ -280,44 +281,47 @@ const Sidebar: React.FC = () => {
 
                 {/* Desktop Drag Handle */}
                 <div
-                    className="hidden md:block absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 z-50 transition-colors"
+                    className="hidden md:block absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-primary/50 z-50 transition-colors"
                     onMouseDown={startResizing}
                 />
 
                 {/* Mobile Drag Indicator */}
                 <div className="md:hidden w-full flex justify-center pt-3 pb-1 shrink-0" onClick={() => setSidebarOpen(false)}>
-                    <div className="w-12 h-1.5 rounded-full bg-zinc-600/50"></div>
+                    <div className="w-12 h-1.5 rounded-full bg-zinc-400/60 dark:bg-zinc-600/60"></div>
                 </div>
 
                 {/* Header */}
-                <div className="p-4 pt-1 border-b border-white/5 flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-500/20 ring-1 ring-white/10">
+                <div className="p-4 pt-2 border-b border-zinc-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-500/20 ring-1 ring-white/15 shrink-0">
                             <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z" />
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 14a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11a7 7 0 0 1-7 7m0 0a7 7 0 0 1-7-7m7 7v4m0 0H8m4 0h4" />
                             </svg>
                         </div>
-                        <h1 className="font-bold text-xl tracking-tight text-white drop-shadow-sm truncate flex-1">{settings.appName}</h1>
+                        <h1 className="font-bold text-xl tracking-tight text-content truncate flex-1">{settings.appName}</h1>
                     </div>
+                    <button onClick={() => setSidebarOpen(false)} aria-label="關閉側邊欄" className="md:hidden p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-content rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-800">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                    </button>
                 </div>
 
                 {/* --- NEW ARCHITECTURE: Flex Column Layout --- */}
                 <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
 
                     {/* Primary Navigation Tabs (Segmented Control) */}
-                    <div className="px-4 pb-2 shrink-0">
-                        <div className="flex p-1 bg-black/20 rounded-xl border border-white/5">
+                    <div className="px-4 pt-3 pb-2 shrink-0">
+                        <div className="flex p-1 bg-zinc-200/75 dark:bg-black/25 rounded-xl border border-zinc-300/70 dark:border-white/10">
                             <button
-                                onClick={() => setSidebarTab('home')} // We'll treat any unknown tab as home, but explicit 'home' is safer if we add it to types, for now falls back to not-profiles/settings
-                                className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${!isSettingsTabActive ? 'bg-zinc-700 text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}`}
+                                onClick={() => setSidebarTab('home')}
+                                className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${!isSettingsTabActive ? 'bg-surface text-content shadow-sm dark:bg-zinc-700 dark:text-white' : 'text-zinc-600 dark:text-zinc-300 hover:text-content'}`}
                             >
                                 工作模式
                             </button>
                             <button
                                 onClick={() => setSidebarTab('settings')}
-                                className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${isSettingsTabActive ? 'bg-zinc-700 text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}`}
+                                className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${isSettingsTabActive ? 'bg-surface text-content shadow-sm dark:bg-zinc-700 dark:text-white' : 'text-zinc-600 dark:text-zinc-300 hover:text-content'}`}
                             >
                                 功能設定
                             </button>
@@ -329,79 +333,79 @@ const Sidebar: React.FC = () => {
 
                         {/* TAB 1: 工作模式 (HOME) */}
                         {!isSettingsTabActive && (
-                            <div className="space-y-4 animate-fade-in-right">
-                                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider px-1">選擇模式</label>
+                            <div className="space-y-3 animate-fade-in-right">
+                                <label className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider px-1 block">選擇模式</label>
                                 <button
                                     onClick={() => setViewMode('meeting')}
-                                    className={`group w-full flex items-center gap-4 p-4 rounded-2xl transition-all border ${viewMode === 'meeting' ? 'bg-blue-600/10 border-blue-500/50 relative overflow-hidden' : 'bg-white/5 border-white/5 hover:bg-white/10'}`}
+                                    className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'meeting' ? 'bg-blue-600/15 border-blue-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'meeting' && <div className="absolute inset-0 bg-gradient-to-r from-blue-600/10 to-transparent pointer-events-none" />}
-                                    <div className={`p-3 rounded-xl ${viewMode === 'meeting' ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/30' : 'bg-zinc-800 text-zinc-400 group-hover:text-white'}`}>
+                                    <div className={`p-3 rounded-xl shrink-0 ${viewMode === 'meeting' ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/30' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 group-hover:text-content'}`}>
                                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                                     </div>
-                                    <div className="flex flex-col items-start gap-1">
-                                        <span className={`text-base font-bold ${viewMode === 'meeting' ? 'text-white' : 'text-zinc-300'}`}>會議助手 AI</span>
-                                        <span className="text-xs text-zinc-500 text-left">即時轉錄、與 AI 對話分析、產生摘要</span>
+                                    <div className="flex flex-col items-start gap-1 min-w-0">
+                                        <span className="text-base font-bold text-content">會議助手 AI</span>
+                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">即時轉錄、AI 對話與重點摘要</span>
                                     </div>
-                                    {viewMode === 'meeting' && <div className="ml-auto w-2 h-2 rounded-full bg-blue-500 shadow-md"></div>}
+                                    {viewMode === 'meeting' && <div className="ml-auto w-2 h-2 rounded-full bg-blue-500 shadow-md shrink-0"></div>}
                                 </button>
 
                                 <button
                                     onClick={() => setViewMode('recording')}
-                                    className={`group w-full flex items-center gap-4 p-4 rounded-2xl transition-all border ${viewMode === 'recording' ? 'bg-red-600/10 border-red-500/50 relative overflow-hidden' : 'bg-white/5 border-white/5 hover:bg-white/10'}`}
+                                    className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'recording' ? 'bg-red-600/15 border-red-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'recording' && <div className="absolute inset-0 bg-gradient-to-r from-red-600/10 to-transparent pointer-events-none" />}
-                                    <div className={`p-3 rounded-xl ${viewMode === 'recording' ? 'bg-red-500 text-white shadow-lg shadow-red-500/30' : 'bg-zinc-800 text-zinc-400 group-hover:text-white'}`}>
+                                    <div className={`p-3 rounded-xl shrink-0 ${viewMode === 'recording' ? 'bg-red-500 text-white shadow-lg shadow-red-500/30' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 group-hover:text-content'}`}>
                                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
                                     </div>
-                                    <div className="flex flex-col items-start gap-1">
-                                        <span className={`text-base font-bold ${viewMode === 'recording' ? 'text-white' : 'text-zinc-300'}`}>獨立錄音</span>
-                                        <span className="text-xs text-zinc-500 text-left">純淨錄音模式，無 AI 干擾，本地儲存</span>
+                                    <div className="flex flex-col items-start gap-1 min-w-0">
+                                        <span className="text-base font-bold text-content">獨立錄音</span>
+                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">純淨錄音模式，無 AI 干擾，本地儲存</span>
                                     </div>
-                                    {viewMode === 'recording' && <div className="ml-auto w-2 h-2 rounded-full bg-red-500 shadow-md"></div>}
+                                    {viewMode === 'recording' && <div className="ml-auto w-2 h-2 rounded-full bg-red-500 shadow-md shrink-0"></div>}
                                 </button>
 
                                 <button
                                     onClick={() => setViewMode('translator')}
-                                    className={`group w-full flex items-center gap-4 p-4 rounded-2xl transition-all border ${viewMode === 'translator' ? 'bg-emerald-600/10 border-emerald-500/50 relative overflow-hidden' : 'bg-white/5 border-white/5 hover:bg-white/10'}`}
+                                    className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'translator' ? 'bg-emerald-600/15 border-emerald-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'translator' && <div className="absolute inset-0 bg-gradient-to-r from-emerald-600/10 to-transparent pointer-events-none" />}
-                                    <div className={`p-3 rounded-xl ${viewMode === 'translator' ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/30' : 'bg-zinc-800 text-zinc-400 group-hover:text-white'}`}>
+                                    <div className={`p-3 rounded-xl shrink-0 ${viewMode === 'translator' ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/30' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 group-hover:text-content'}`}>
                                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
                                     </div>
-                                    <div className="flex flex-col items-start gap-1">
-                                        <span className={`text-base font-bold ${viewMode === 'translator' ? 'text-white' : 'text-zinc-300'}`}>即時翻譯</span>
-                                        <span className="text-xs text-zinc-500 text-left">中/英/日/韓/越 即時雙語互譯</span>
+                                    <div className="flex flex-col items-start gap-1 min-w-0">
+                                        <span className="text-base font-bold text-content">即時翻譯</span>
+                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">中/英/日/韓/越 即時雙語互譯</span>
                                     </div>
-                                    {viewMode === 'translator' && <div className="ml-auto w-2 h-2 rounded-full bg-emerald-500 shadow-md"></div>}
+                                    {viewMode === 'translator' && <div className="ml-auto w-2 h-2 rounded-full bg-emerald-500 shadow-md shrink-0"></div>}
                                 </button>
 
                                 <button
                                     onClick={() => setViewMode('chat')}
-                                    className={`group w-full flex items-center gap-4 p-4 rounded-2xl transition-all border ${viewMode === 'chat' ? 'bg-purple-600/10 border-purple-500/50 relative overflow-hidden' : 'bg-white/5 border-white/5 hover:bg-white/10'}`}
+                                    className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'chat' ? 'bg-purple-600/15 border-purple-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
                                 >
                                     {viewMode === 'chat' && <div className="absolute inset-0 bg-gradient-to-r from-purple-600/10 to-transparent pointer-events-none" />}
-                                    <div className={`p-3 rounded-xl ${viewMode === 'chat' ? 'bg-gradient-to-br from-purple-500 to-pink-500 text-white shadow-lg shadow-purple-500/30' : 'bg-zinc-800 text-zinc-400 group-hover:text-white'}`}>
+                                    <div className={`p-3 rounded-xl shrink-0 ${viewMode === 'chat' ? 'bg-gradient-to-br from-purple-500 to-pink-500 text-white shadow-lg shadow-purple-500/30' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 group-hover:text-content'}`}>
                                         <span className="text-xl block w-6 h-6 flex items-center justify-center">🏠</span>
                                     </div>
-                                    <div className="flex flex-col items-start gap-1">
-                                        <span className={`text-base font-bold ${viewMode === 'chat' ? 'text-white' : 'text-zinc-300'}`}>小家人</span>
-                                        <span className="text-xs text-zinc-500 text-left">你的 AI 夥伴，隨時陪你聊</span>
+                                    <div className="flex flex-col items-start gap-1 min-w-0">
+                                        <span className="text-base font-bold text-content">小家人</span>
+                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">你的 AI 夥伴，隨時陪你聊</span>
                                     </div>
-                                    {viewMode === 'chat' && <div className="ml-auto w-2 h-2 rounded-full bg-purple-500 shadow-md"></div>}
+                                    {viewMode === 'chat' && <div className="ml-auto w-2 h-2 rounded-full bg-purple-500 shadow-md shrink-0"></div>}
                                 </button>
 
-                                <div className="pt-2 px-2">
+                                <div className="pt-2 px-1">
                                     <button
                                         type="button"
                                         onClick={() => setSidebarTab('settings')}
-                                        className="w-full p-4 rounded-xl bg-gradient-to-br from-indigo-500/10 to-purple-500/10 border border-indigo-500/20 hover:border-indigo-400/40 transition-all text-center space-y-1.5 cursor-pointer"
+                                        className="w-full p-4 rounded-xl bg-gradient-to-br from-indigo-500/10 to-purple-500/10 border border-indigo-500/25 hover:border-indigo-400/50 transition-all text-center space-y-1.5 cursor-pointer"
                                     >
-                                        <p className="text-xs text-indigo-300 font-medium">💡 小提示</p>
-                                        <p className="text-xs text-zinc-400 leading-relaxed">
-                                            目前為 <span className="text-white font-mono">v2.4 (Mobile Premium)</span> 版本。點擊此處或上方「功能設定」可管理知識庫與系統參數。
+                                        <p className="text-xs text-indigo-700 dark:text-indigo-300 font-semibold">💡 小提示</p>
+                                        <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                                            目前為 <span className="text-content font-semibold font-mono">v2.4 (Mobile Premium)</span> 版本。點擊此處或「功能設定」管理知識庫與系統參數。
                                         </p>
-                                        <p className={`text-[0.7rem] font-medium ${settings.apiKeys.gemini ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                        <p className={`text-xs font-medium ${settings.apiKeys.gemini ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}>
                                             {settings.apiKeys.gemini ? '✅ Gemini API Key 已設定' : '⚠️ 尚未設定 Gemini API Key（點擊前往設定）'}
                                         </p>
                                     </button>
@@ -412,16 +416,16 @@ const Sidebar: React.FC = () => {
                         {isSettingsTabActive && (
                             <div className="space-y-5 animate-fade-in-right">
                                 {/* Sub-Navigation for Settings */}
-                                <div className="flex items-center gap-2 border-b border-zinc-800 pb-2 mb-2 sticky top-0 bg-[#xx] z-10 pt-1" style={{ backgroundColor: 'rgba(20, 20, 30, 0.95)', backdropFilter: 'blur(10px)' }}>
+                                <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2.5 mb-3 sticky top-0 bg-surface/95 backdrop-blur-md z-10 pt-1">
                                     <button
                                         onClick={() => setSidebarTab('settings')} // Default settings
-                                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${sidebarTab === 'settings' ? 'bg-zinc-100 text-black' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                        className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg transition-all ${sidebarTab === 'settings' ? 'bg-primary text-white shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-content hover:bg-zinc-100 dark:hover:bg-zinc-800/70'}`}
                                     >
                                         系統設定
                                     </button>
                                     <button
                                         onClick={() => setSidebarTab('profiles')}
-                                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${sidebarTab === 'profiles' ? 'bg-zinc-100 text-black' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                        className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg transition-all ${sidebarTab === 'profiles' ? 'bg-primary text-white shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-content hover:bg-zinc-100 dark:hover:bg-zinc-800/70'}`}
                                     >
                                         知識庫管理
                                     </button>
@@ -430,77 +434,77 @@ const Sidebar: React.FC = () => {
                                 {sidebarTab === 'profiles' && (
                                     <div className="space-y-4">
                                         {!isCreatingProfile ? (
-                                            <button onClick={() => setIsCreatingProfile(true)} className="w-full py-2 border border-dashed border-zinc-700 rounded-lg text-icon hover:text-white hover:border-primary text-[0.9em] flex items-center justify-center gap-2 transition-all">
+                                            <button onClick={() => setIsCreatingProfile(true)} className="w-full py-2.5 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-primary hover:border-primary hover:bg-primary/5 text-sm font-medium flex items-center justify-center gap-2 transition-all">
                                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                                                 建立新設定檔
                                             </button>
                                         ) : (
-                                            <div className="p-3 bg-zinc-900 border border-zinc-700 rounded-lg animate-fade-in-up">
-                                                <input type="text" value={newProfileName} onChange={(e) => setNewProfileName(e.target.value)} placeholder="名稱..." autoFocus className="w-full bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-sm mb-2 outline-none focus:border-primary" />
+                                            <div className="p-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl animate-fade-in-up">
+                                                <input type="text" value={newProfileName} onChange={(e) => setNewProfileName(e.target.value)} placeholder="名稱..." autoFocus className="w-full bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 py-1.5 text-sm text-content mb-2.5 outline-none focus:border-primary" />
                                                 <div className="flex gap-2 justify-end">
-                                                    <button onClick={() => setIsCreatingProfile(false)} className="text-xs text-zinc-400">取消</button>
-                                                    <button onClick={handleCreateProfile} className="text-xs bg-primary text-white px-3 py-1 rounded">建立</button>
+                                                    <button onClick={() => setIsCreatingProfile(false)} className="px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-400 hover:text-content rounded-lg">取消</button>
+                                                    <button onClick={handleCreateProfile} className="text-xs font-medium bg-primary hover:bg-primary/90 text-white px-3 py-1.5 rounded-lg transition-colors">建立</button>
                                                 </div>
                                             </div>
                                         )}
 
                                         <div className="space-y-3">
                                             {profiles.map(p => (
-                                                <div key={p.id} className={`rounded-lg border transition-all ${settings.currentProfileId === p.id ? 'border-primary/50 bg-primary/10' : 'border-zinc-800 bg-zinc-900/30'} `}>
+                                                <div key={p.id} className={`rounded-xl border transition-all ${settings.currentProfileId === p.id ? 'border-primary/60 bg-primary/10' : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/30'} `}>
                                                     <div className="p-3 cursor-pointer" onClick={() => updateSettings({ currentProfileId: p.id })}>
                                                         <div className="flex items-center justify-between mb-1">
-                                                            <div className="flex items-center gap-2 flex-1">
-                                                                {settings.currentProfileId === p.id && <div className="w-1.5 h-1.5 rounded-full bg-primary shadow-[0_0_5px_rgba(59,130,246,0.8)]"></div>}
-                                                                <span className={`font-medium text-[0.95em] ${settings.currentProfileId === p.id ? 'text-primary' : 'text-zinc-200'}`}>{p.name}</span>
+                                                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                                                                {settings.currentProfileId === p.id && <div className="w-1.5 h-1.5 rounded-full bg-primary shrink-0 shadow-[0_0_5px_rgba(59,130,246,0.8)]"></div>}
+                                                                <span className={`font-semibold text-sm truncate ${settings.currentProfileId === p.id ? 'text-primary' : 'text-content'}`}>{p.name}</span>
                                                             </div>
                                                             <div className="flex items-center gap-1">
-                                                                <button onClick={(e) => { e.stopPropagation(); setEditingProfileId(editingProfileId === p.id ? null : p.id); }} className={`p-1 rounded hover:bg-zinc-800 ${editingProfileId === p.id ? 'text-primary text-zinc-500' : 'text-zinc-500'}`}>
+                                                                <button onClick={(e) => { e.stopPropagation(); setEditingProfileId(editingProfileId === p.id ? null : p.id); }} aria-label={`編輯 ${p.name}`} className={`p-1.5 rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors ${editingProfileId === p.id ? 'text-primary' : 'text-zinc-600 dark:text-zinc-400'}`}>
                                                                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                                                                 </button>
                                                             </div>
                                                         </div>
-                                                        <div className="text-[0.8em] text-zinc-500 truncate pl-3.5">
-                                                            {p.documents.length} 份文件 • {p.description || "無描述"}
+                                                        <div className="text-xs text-zinc-600 dark:text-zinc-400 truncate pl-3.5">
+                                                            {p.documents.length} 份文件 · {p.description || "無描述"}
                                                         </div>
                                                     </div>
 
                                                     {editingProfileId === p.id && (
-                                                        <div className="p-3 border-t border-zinc-800 bg-zinc-900/50 space-y-4 animate-fade-in-up cursor-default" onClick={(e) => e.stopPropagation()}>
-                                                            <div className="space-y-2">
-                                                                <label className="text-[0.75em] uppercase font-bold text-zinc-500 tracking-wider">設定檔名稱</label>
+                                                        <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/50 space-y-4 animate-fade-in-up cursor-default" onClick={(e) => e.stopPropagation()}>
+                                                            <div className="space-y-1.5">
+                                                                <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 tracking-wide block">設定檔名稱</label>
                                                                 <div className="flex gap-2">
-                                                                    <input type="text" value={p.name} onChange={(e) => updateProfile(p.id, { name: e.target.value })} className="flex-1 bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-sm outline-none focus:border-primary focus:bg-zinc-800" />
+                                                                    <input type="text" value={p.name} onChange={(e) => updateProfile(p.id, { name: e.target.value })} className="flex-1 bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-sm text-content outline-none focus:border-primary" />
                                                                     {p.id !== 'default' && (
-                                                                        <button onClick={() => { if (confirm(`確定要刪除「${p.name}」嗎？此動作無法復原。`)) { deleteProfile(p.id); } }} className="px-2.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-red-400 hover:border-red-400/50 transition-colors">
+                                                                        <button onClick={() => { if (confirm(`確定要刪除「${p.name}」嗎？此動作無法復原。`)) { deleteProfile(p.id); } }} aria-label="刪除設定檔" className="px-2.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:text-red-500 hover:border-red-400/50 transition-colors">
                                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                                                         </button>
                                                                     )}
                                                                 </div>
                                                             </div>
-                                                            <div className="space-y-2">
-                                                                <label className="text-[0.75em] uppercase font-bold text-zinc-500 tracking-wider">描述</label>
-                                                                <textarea value={p.description} onChange={(e) => updateProfile(p.id, { description: e.target.value })} className="w-full bg-zinc-800 border border-zinc-700 rounded p-2 text-[0.85em] h-16 resize-none focus:border-primary outline-none" placeholder="描述此知識庫的用途..." />
+                                                            <div className="space-y-1.5">
+                                                                <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 tracking-wide block">描述</label>
+                                                                <textarea value={p.description} onChange={(e) => updateProfile(p.id, { description: e.target.value })} className="w-full bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg p-2.5 text-sm text-content h-16 resize-none focus:border-primary outline-none leading-relaxed" placeholder="描述此知識庫的用途..." />
                                                             </div>
-                                                            <div className="space-y-2">
-                                                                <label className="text-[0.75em] uppercase font-bold text-zinc-500 tracking-wider flex justify-between items-center">
+                                                            <div className="space-y-1.5">
+                                                                <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 tracking-wide flex justify-between items-center">
                                                                     <span>知識庫文件 ({p.documents.length})</span>
                                                                 </label>
                                                                 <div className="space-y-1.5 max-h-40 overflow-y-auto custom-scrollbar pr-1">
-                                                                    {p.documents.length === 0 && <div className="text-[0.8em] text-zinc-600 italic py-2 text-center border border-dashed border-zinc-800 rounded">尚無文件</div>}
+                                                                    {p.documents.length === 0 && <div className="text-xs text-zinc-600 dark:text-zinc-400 italic py-2.5 text-center border border-dashed border-zinc-300 dark:border-zinc-800 rounded-lg">尚無文件</div>}
                                                                     {p.documents.map(doc => (
-                                                                        <div key={doc.id} className="group flex items-center justify-between bg-zinc-800/50 hover:bg-zinc-800 border border-transparent hover:border-zinc-700 rounded px-2 py-1.5 transition-all">
+                                                                        <div key={doc.id} className="group flex items-center justify-between bg-zinc-100/80 dark:bg-zinc-800/50 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 border border-transparent hover:border-zinc-300 dark:hover:border-zinc-700 rounded-lg px-2.5 py-1.5 transition-all">
                                                                             <div className="flex items-center gap-2 overflow-hidden">
-                                                                                <svg className="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                                                                                <span className="text-[0.85em] text-zinc-300 truncate" title={doc.name}>{doc.name}</span>
+                                                                                <svg className="w-3.5 h-3.5 text-primary shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                                                                <span className="text-xs text-content truncate" title={doc.name}>{doc.name}</span>
                                                                             </div>
-                                                                            <button onClick={() => removeDocumentFromProfile(p.id, doc.id)} className="text-zinc-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all p-1" title="刪除文件">
+                                                                            <button onClick={() => removeDocumentFromProfile(p.id, doc.id)} className="text-zinc-500 hover:text-red-500 opacity-75 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-all p-1" title="刪除文件" aria-label={`刪除文件 ${doc.name}`}>
                                                                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                                                                             </button>
                                                                         </div>
                                                                     ))}
                                                                 </div>
                                                                 <input type="file" multiple ref={profileFileInputRef} onChange={handleProfileFileChange} className="hidden" />
-                                                                <button onClick={() => profileFileInputRef.current?.click()} className="w-full py-2 border border-dashed border-zinc-700 rounded text-[0.8em] text-zinc-400 hover:text-primary hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center gap-2">
+                                                                <button onClick={() => profileFileInputRef.current?.click()} className="w-full py-2 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-primary hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center gap-2">
                                                                     {isParsing ? "解析中..." : "上傳新文件 (PDF/Txt)"}
                                                                 </button>
                                                             </div>
@@ -515,12 +519,12 @@ const Sidebar: React.FC = () => {
                                 {sidebarTab === 'settings' && (
                                     <div className="space-y-6 animate-fadeIn">
                                         <div className="space-y-3">
-                                            <label className="text-[0.85em] font-semibold text-zinc-400 uppercase tracking-wider">外觀主題 (Theme)</label>
+                                            <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 uppercase tracking-wider block">外觀主題 (Theme)</label>
                                             
                                             {/* System Auto Button */}
                                             <button 
                                                 onClick={() => updateSettings({ themeMode: 'system' })} 
-                                                className={`w-full p-2.5 rounded-lg border flex items-center justify-center gap-2 transition-all ${settings.themeMode === 'system' ? 'border-primary bg-primary/10 text-white' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:bg-zinc-800'}`}
+                                                className={`w-full p-2.5 rounded-xl border flex items-center justify-center gap-2 transition-all font-medium ${settings.themeMode === 'system' ? 'border-primary bg-primary/15 text-primary dark:text-white' : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}
                                             >
                                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
                                                 <span className="text-xs">系統自動 (System)</span>
@@ -532,11 +536,11 @@ const Sidebar: React.FC = () => {
                                                     <button
                                                         key={key}
                                                         onClick={() => updateSettings({ themeMode: 'preset', themePreset: key })}
-                                                        className={`p-2 rounded-lg border flex items-center gap-2 transition-all ${settings.themeMode === 'preset' && settings.themePreset === key ? 'border-primary bg-primary/10 text-white ring-1 ring-primary/30' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:bg-zinc-800 hover:border-zinc-600'}`}
+                                                        className={`p-2 rounded-xl border flex items-center gap-2 transition-all ${settings.themeMode === 'preset' && settings.themePreset === key ? 'border-primary bg-primary/15 text-primary dark:text-white font-semibold ring-1 ring-primary/30' : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'}`}
                                                     >
                                                         <div className="flex gap-0.5 shrink-0">
-                                                            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: preset.colors.primary }} />
-                                                            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: preset.colors.secondary }} />
+                                                            <div className="w-3 h-3 rounded-full border border-black/10 dark:border-white/10" style={{ backgroundColor: preset.colors.primary }} />
+                                                            <div className="w-3 h-3 rounded-full border border-black/10 dark:border-white/10" style={{ backgroundColor: preset.colors.secondary }} />
                                                         </div>
                                                         <span className="text-xs truncate">{preset.name.split(' (')[0]}</span>
                                                     </button>
@@ -544,19 +548,19 @@ const Sidebar: React.FC = () => {
                                             </div>
 
                                             {/* Typography Settings integrated with Colors */}
-                                            <div className="pt-2 border-t border-zinc-800/50 space-y-4">
-                                                <label className="text-[0.85em] font-semibold text-zinc-400 uppercase tracking-wider block">排版與文字 (Typography)</label>
+                                            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800/70 space-y-4">
+                                                <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 uppercase tracking-wider block">排版與文字 (Typography)</label>
                                                 
                                                 <div className="space-y-4">
                                                     {/* Font Size - UI */}
-                                                    <div className="space-y-1">
-                                                        <span className="text-[0.7em] text-zinc-500 block">介面字體大小 (UI Size)</span>
+                                                    <div className="space-y-1.5">
+                                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 block">介面字體大小 (UI Size)</span>
                                                         <div className="flex gap-1.5">
                                                             {(['sm', 'md', 'lg'] as const).map(size => (
                                                                 <button
                                                                     key={size}
                                                                     onClick={() => updateSettings({ uiFontSize: size })}
-                                                                    className={`flex-1 py-1.5 rounded border text-xs capitalize ${settings.uiFontSize === size ? 'bg-primary/20 border-primary text-white' : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-600'}`}
+                                                                    className={`flex-1 py-1.5 rounded-lg border text-xs font-medium transition-colors ${settings.uiFontSize === size ? 'bg-primary/15 border-primary text-primary dark:text-white font-semibold' : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600'}`}
                                                                 >
                                                                     {size === 'sm' ? '小' : size === 'md' ? '中' : '大'}
                                                                 </button>
@@ -565,14 +569,14 @@ const Sidebar: React.FC = () => {
                                                     </div>
 
                                                     {/* Font Size - Content */}
-                                                    <div className="space-y-1">
-                                                        <span className="text-[0.7em] text-zinc-500 block">內容字體大小 (Content Size)</span>
+                                                    <div className="space-y-1.5">
+                                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 block">內容字體大小 (Content Size)</span>
                                                         <div className="flex gap-1.5">
                                                             {(['sm', 'md', 'lg', 'xl'] as const).map(size => (
                                                                 <button
                                                                     key={size}
                                                                     onClick={() => updateSettings({ contentFontSize: size })}
-                                                                    className={`flex-1 py-1.5 rounded border text-xs capitalize ${settings.contentFontSize === size ? 'bg-primary/20 border-primary text-white' : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-600'}`}
+                                                                    className={`flex-1 py-1.5 rounded-lg border text-xs font-medium transition-colors ${settings.contentFontSize === size ? 'bg-primary/15 border-primary text-primary dark:text-white font-semibold' : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600'}`}
                                                                 >
                                                                     {size === 'sm' ? '小' : size === 'md' ? '中' : size === 'lg' ? '大' : '特大'}
                                                                 </button>
@@ -965,10 +969,10 @@ const Sidebar: React.FC = () => {
                     </div>
 
                     {/* Footer */}
-                    <div className="p-3 border-t border-white/5 shrink-0">
+                    <div className="p-3 border-t border-zinc-200 dark:border-white/10 shrink-0">
                         <button
                             onClick={() => setIsManualOpen(true)}
-                            className="w-full flex items-center justify-center gap-2 p-2 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition-all text-sm group"
+                            className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-content hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-all text-sm font-medium group"
                         >
                             <svg className="w-5 h-5 group-hover:text-primary transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
                             <span>使用說明書 (User Manual)</span>

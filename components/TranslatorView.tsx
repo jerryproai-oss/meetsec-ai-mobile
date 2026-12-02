@@ -575,15 +575,15 @@ const TranslatorView: React.FC = () => {
             </div>
 
             {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-800/50 z-10 bg-background/80 backdrop-blur-sm pl-14 md:pl-4">
+            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md pl-14 md:pl-4">
                 <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-3">
-                        <div className={`p-2 rounded-xl ${isConnected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
+                        <div className={`p-2 rounded-xl ${isConnected ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'}`}>
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
                         </div>
                         <div>
-                            <h2 className="text-base font-bold text-zinc-100">即時語音翻譯</h2>
-                            <p className="text-[0.65rem] text-zinc-500">
+                            <h2 className="text-base font-bold text-content">即時語音翻譯</h2>
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400">
                                 {isConnected ? '🟢 即時翻譯中 — 請對著麥克風說話' :
                                  isConnecting ? '🟡 正在連線...' :
                                  '🎙️ Gemini AI 即時語音翻譯'}
@@ -594,16 +594,17 @@ const TranslatorView: React.FC = () => {
                         {/* Settings Toggle */}
                         <button
                             onClick={() => setShowSettings(!showSettings)}
-                            className={`p-2 rounded-lg transition-colors ${showSettings ? 'bg-emerald-500/20 text-emerald-400' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'}`}
+                            className={`p-2 rounded-lg transition-colors ${showSettings ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'}`}
                             title="翻譯設定"
+                            aria-label="翻譯設定"
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                         </button>
                         {history.length > 0 && (
                             <>
-                                <button onClick={() => handleExport('word')} className="px-2 py-1.5 text-[0.65rem] bg-blue-600/20 text-blue-300 rounded-lg hover:bg-blue-600/30 transition-colors border border-blue-500/20" title="匯出 Word">📄</button>
-                                <button onClick={() => handleExport('pdf')} className="px-2 py-1.5 text-[0.65rem] bg-red-600/20 text-red-300 rounded-lg hover:bg-red-600/30 transition-colors border border-red-500/20" title="匯出 PDF">📕</button>
-                                <button onClick={clearHistory} className="px-2 py-1.5 text-[0.65rem] bg-zinc-800 text-zinc-400 rounded-lg hover:bg-zinc-700 transition-colors" title="清除紀錄">🗑️</button>
+                                <button onClick={() => handleExport('word')} className="px-2.5 py-1.5 text-xs bg-blue-500/15 text-blue-700 dark:text-blue-300 rounded-lg hover:bg-blue-500/25 transition-colors border border-blue-500/30" title="匯出 Word" aria-label="匯出 Word">📄</button>
+                                <button onClick={() => handleExport('pdf')} className="px-2.5 py-1.5 text-xs bg-red-500/15 text-red-700 dark:text-red-300 rounded-lg hover:bg-red-500/25 transition-colors border border-red-500/30" title="匯出 PDF" aria-label="匯出 PDF">📕</button>
+                                <button onClick={clearHistory} className="px-2.5 py-1.5 text-xs bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-lg hover:bg-zinc-300 dark:hover:bg-zinc-700 transition-colors" title="清除紀錄" aria-label="清除翻譯紀錄">🗑️</button>
                             </>
                         )}
                     </div>
@@ -611,19 +612,19 @@ const TranslatorView: React.FC = () => {
 
                 {/* Settings Panel (Collapsible) */}
                 {showSettings && (
-                    <div className="mb-3 p-3 bg-zinc-900/80 border border-zinc-700/50 rounded-xl space-y-3 animate-fade-in-up">
+                    <div className="mb-3 p-3.5 bg-background/85 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3 animate-fade-in-up">
                         {/* Voice Selection */}
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs text-zinc-400">🎙️ AI 語音角色</span>
-                            <div className="flex gap-1 flex-wrap justify-end">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🎙️ AI 語音角色</span>
+                            <div className="flex gap-1.5 flex-wrap justify-end">
                                 {GEMINI_VOICES.map(v => (
                                     <button
                                         key={v.name}
                                         onClick={() => setSelectedVoice(v.name)}
-                                        className={`px-2 py-1 text-[0.6rem] rounded-lg border transition-all ${
+                                        className={`px-2.5 py-1 text-xs rounded-lg border transition-all ${
                                             selectedVoice === v.name
-                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                                                : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400'
                                         }`}
                                     >
                                         {v.label} ({v.gender})
@@ -631,17 +632,17 @@ const TranslatorView: React.FC = () => {
                                 ))}
                             </div>
                         </div>
-                        <p className="text-[0.6rem] text-zinc-600 pl-1">
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400 pl-1">
                             ⚠️ 切換語音需重新連線才會生效（語音翻譯模式使用 AI 語音）
                         </p>
 
                         {/* TTS Mode (for text translation) */}
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                                <span className="text-xs text-zinc-400">🔊 語音朗讀</span>
-                                <span className="text-[0.6rem] text-zinc-600">(文字翻譯)</span>
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🔊 語音朗讀</span>
+                                <span className="text-xs text-zinc-600 dark:text-zinc-400">(文字翻譯)</span>
                             </div>
-                            <div className="flex gap-1">
+                            <div className="flex gap-1.5">
                                 {([
                                     { value: 'off' as TTSMode, label: '關閉', icon: '🔇' },
                                     { value: 'target' as TTSMode, label: '單向', icon: '🔈' },
@@ -650,10 +651,10 @@ const TranslatorView: React.FC = () => {
                                     <button
                                         key={opt.value}
                                         onClick={() => setTtsMode(opt.value)}
-                                        className={`px-2.5 py-1 text-[0.65rem] rounded-lg border transition-all ${
+                                        className={`px-2.5 py-1 text-xs rounded-lg border transition-all ${
                                             ttsMode === opt.value
-                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                                                : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400'
                                         }`}
                                     >
                                         {opt.icon} {opt.label}
@@ -662,7 +663,7 @@ const TranslatorView: React.FC = () => {
                             </div>
                         </div>
                         {ttsMode !== 'off' && (
-                            <p className="text-[0.6rem] text-zinc-600 pl-1">
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400 pl-1">
                                 {ttsMode === 'target' ? '📌 文字翻譯完成後自動朗讀目標語言' : '📌 文字翻譯完成後先朗讀原文，再朗讀譯文'}
                             </p>
                         )}
@@ -677,7 +678,8 @@ const TranslatorView: React.FC = () => {
                             if (isConnected) disconnectLive();
                             setSourceLang(e.target.value);
                         }}
-                        className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
+                        aria-label="來源語言"
+                        className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
                     >
                         {LANGUAGES.map(l => (
                             <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
@@ -686,8 +688,9 @@ const TranslatorView: React.FC = () => {
 
                     <button
                         onClick={swapLanguages}
-                        className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-emerald-400 transition-all hover:scale-110 active:scale-95 border border-zinc-700 shrink-0"
+                        className="p-2 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-emerald-700 dark:text-emerald-400 transition-all hover:scale-105 active:scale-95 border border-zinc-300 dark:border-zinc-700 shrink-0"
                         title="交換語言"
+                        aria-label="交換語言"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
                     </button>
@@ -698,7 +701,8 @@ const TranslatorView: React.FC = () => {
                             if (isConnected) disconnectLive();
                             setTargetLang(e.target.value);
                         }}
-                        className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
+                        aria-label="目標語言"
+                        className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
                     >
                         {LANGUAGES.map(l => (
                             <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
@@ -710,76 +714,76 @@ const TranslatorView: React.FC = () => {
             {/* Translation History */}
             <div ref={historyContainerRef} className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3 custom-scrollbar z-10">
                 {history.length === 0 && !partialInput && !partialOutput ? (
-                    <div className="flex flex-col items-center justify-center h-full text-zinc-500 gap-4">
-                        <svg className="w-16 h-16 text-zinc-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
-                        <p className="text-sm">點擊下方麥克風開始即時語音翻譯</p>
-                        <p className="text-xs text-zinc-600">使用 Gemini AI 即時口譯，說話即翻譯</p>
+                    <div className="flex flex-col items-center justify-center h-full text-zinc-600 dark:text-zinc-300 gap-4">
+                        <svg className="w-16 h-16 text-zinc-400 dark:text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.25} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
+                        <p className="text-sm font-medium text-content">點擊下方麥克風開始即時語音翻譯</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400">使用 Gemini AI 即時口譯，說話即翻譯</p>
                         <div className="flex flex-wrap gap-2 justify-center mt-2">
-                            <span className="text-[0.65rem] bg-zinc-800/80 border border-zinc-700/50 px-2.5 py-1 rounded-full text-zinc-500">🎙️ 語音輸入</span>
-                            <span className="text-[0.65rem] bg-zinc-800/80 border border-zinc-700/50 px-2.5 py-1 rounded-full text-zinc-500">🔊 AI 語音輸出</span>
-                            <span className="text-[0.65rem] bg-zinc-800/80 border border-zinc-700/50 px-2.5 py-1 rounded-full text-zinc-500">📝 即時文字顯示</span>
+                            <span className="text-xs bg-surface border border-zinc-300 dark:border-zinc-700/70 px-3 py-1 rounded-full text-zinc-700 dark:text-zinc-300">🎙️ 語音輸入</span>
+                            <span className="text-xs bg-surface border border-zinc-300 dark:border-zinc-700/70 px-3 py-1 rounded-full text-zinc-700 dark:text-zinc-300">🔊 AI 語音輸出</span>
+                            <span className="text-xs bg-surface border border-zinc-300 dark:border-zinc-700/70 px-3 py-1 rounded-full text-zinc-700 dark:text-zinc-300">📝 即時文字顯示</span>
                         </div>
                     </div>
                 ) : (
                     <>
                         {history.map((entry) => (
-                            <div key={entry.id} className="bg-zinc-900/60 border border-zinc-800 rounded-2xl overflow-hidden backdrop-blur-sm animate-fade-in-up">
+                            <div key={entry.id} className="bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden backdrop-blur-sm animate-fade-in-up shadow-sm">
                                 {/* Source */}
-                                <div className="px-4 py-3 border-b border-zinc-800/50">
+                                <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800/70">
                                     <div className="flex items-center justify-between mb-1.5">
-                                        <span className="text-[0.65rem] font-medium text-zinc-500">{entry.sourceLang}</span>
-                                        <div className="flex items-center gap-0.5">
-                                            <button onClick={() => replayTTS(entry, 'source')} className="text-zinc-600 hover:text-zinc-300 transition-colors p-1" title="朗讀原文">
+                                        <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">{entry.sourceLang}</span>
+                                        <div className="flex items-center gap-1">
+                                            <button onClick={() => replayTTS(entry, 'source')} className="text-zinc-600 dark:text-zinc-400 hover:text-content transition-colors p-1 rounded" title="朗讀原文" aria-label="朗讀原文">
                                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072M17.95 6.05a8 8 0 010 11.9M6.5 8.8l4.14-3.45a.75.75 0 011.36.45v12.4a.75.75 0 01-1.36.45L6.5 15.2H4a1 1 0 01-1-1v-4.4a1 1 0 011-1h2.5z" /></svg>
                                             </button>
-                                            <button onClick={() => copyToClipboard(entry.source)} className="text-zinc-600 hover:text-zinc-300 transition-colors p-1" title="複製原文">
+                                            <button onClick={() => copyToClipboard(entry.source)} className="text-zinc-600 dark:text-zinc-400 hover:text-content transition-colors p-1 rounded" title="複製原文" aria-label="複製原文">
                                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                                             </button>
                                         </div>
                                     </div>
-                                    <p className="text-zinc-300 text-sm leading-relaxed">{entry.source}</p>
+                                    <p className="text-content text-sm leading-relaxed">{entry.source}</p>
                                 </div>
                                 {/* Translated */}
-                                <div className="px-4 py-3 bg-emerald-500/5">
+                                <div className="px-4 py-3 bg-emerald-500/10 dark:bg-emerald-500/5">
                                     <div className="flex items-center justify-between mb-1.5">
-                                        <span className="text-[0.65rem] font-medium text-emerald-400">{entry.targetLang}</span>
-                                        <div className="flex items-center gap-0.5">
-                                            <button onClick={() => replayTTS(entry, 'target')} className="text-zinc-600 hover:text-emerald-300 transition-colors p-1" title="朗讀翻譯">
+                                        <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{entry.targetLang}</span>
+                                        <div className="flex items-center gap-1">
+                                            <button onClick={() => replayTTS(entry, 'target')} className="text-zinc-600 dark:text-zinc-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors p-1 rounded" title="朗讀翻譯" aria-label="朗讀翻譯">
                                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072M17.95 6.05a8 8 0 010 11.9M6.5 8.8l4.14-3.45a.75.75 0 011.36.45v12.4a.75.75 0 01-1.36.45L6.5 15.2H4a1 1 0 01-1-1v-4.4a1 1 0 011-1h2.5z" /></svg>
                                             </button>
-                                            <button onClick={() => copyToClipboard(entry.translated)} className="text-zinc-600 hover:text-emerald-300 transition-colors p-1" title="複製翻譯">
+                                            <button onClick={() => copyToClipboard(entry.translated)} className="text-zinc-600 dark:text-zinc-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors p-1 rounded" title="複製翻譯" aria-label="複製翻譯">
                                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                                             </button>
                                         </div>
                                     </div>
-                                    <p className="text-emerald-100 text-sm leading-relaxed font-medium">{entry.translated}</p>
+                                    <p className="text-emerald-950 dark:text-emerald-100 text-sm leading-relaxed font-medium">{entry.translated}</p>
                                 </div>
                             </div>
                         ))}
 
                         {/* Partial Transcription (Real-time) */}
                         {(partialInput || partialOutput) && (
-                            <div className="bg-zinc-900/60 border border-emerald-500/30 rounded-2xl overflow-hidden backdrop-blur-sm animate-fade-in-up shadow-[0_0_15px_rgba(16,185,129,0.1)]">
+                            <div className="bg-surface/90 border border-emerald-500/40 rounded-2xl overflow-hidden backdrop-blur-sm animate-fade-in-up shadow-[0_0_15px_rgba(16,185,129,0.12)]">
                                 {partialInput && (
-                                    <div className="px-4 py-3 border-b border-zinc-800/50">
+                                    <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800/70">
                                         <div className="flex items-center gap-2 mb-1.5">
-                                            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>
-                                            <span className="text-[0.65rem] font-medium text-zinc-500">{getLanguageName(sourceLang)} (辨識中...)</span>
+                                            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">{getLanguageName(sourceLang)} (辨識中...)</span>
                                         </div>
-                                        <p className="text-zinc-300 text-sm leading-relaxed italic">{partialInput}</p>
+                                        <p className="text-content text-sm leading-relaxed italic">{partialInput}</p>
                                     </div>
                                 )}
                                 {partialOutput && (
-                                    <div className="px-4 py-3 bg-emerald-500/5">
+                                    <div className="px-4 py-3 bg-emerald-500/10 dark:bg-emerald-500/5">
                                         <div className="flex items-center gap-2 mb-1.5">
                                             <div className="flex gap-0.5">
-                                                <div className="w-1 h-3 bg-emerald-400 rounded-full animate-pulse" style={{animationDelay: '0ms'}}></div>
-                                                <div className="w-1 h-4 bg-emerald-400 rounded-full animate-pulse" style={{animationDelay: '150ms'}}></div>
-                                                <div className="w-1 h-3 bg-emerald-400 rounded-full animate-pulse" style={{animationDelay: '300ms'}}></div>
+                                                <div className="w-1 h-3 bg-emerald-500 rounded-full animate-pulse" style={{animationDelay: '0ms'}}></div>
+                                                <div className="w-1 h-4 bg-emerald-500 rounded-full animate-pulse" style={{animationDelay: '150ms'}}></div>
+                                                <div className="w-1 h-3 bg-emerald-500 rounded-full animate-pulse" style={{animationDelay: '300ms'}}></div>
                                             </div>
-                                            <span className="text-[0.65rem] font-medium text-emerald-400">{getLanguageName(targetLang)} (翻譯中...)</span>
+                                            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{getLanguageName(targetLang)} (翻譯中...)</span>
                                         </div>
-                                        <p className="text-emerald-100 text-sm leading-relaxed font-medium italic">{partialOutput}</p>
+                                        <p className="text-emerald-950 dark:text-emerald-100 text-sm leading-relaxed font-medium italic">{partialOutput}</p>
                                     </div>
                                 )}
                             </div>
@@ -790,24 +794,24 @@ const TranslatorView: React.FC = () => {
 
             {/* Error */}
             {error && (
-                <div className="mx-4 sm:mx-6 mb-2 p-3 bg-red-900/30 border border-red-500/30 rounded-xl text-red-300 text-xs z-10">
+                <div role="alert" className="mx-4 sm:mx-6 mb-2 p-3 bg-red-500/15 border border-red-500/35 rounded-xl text-red-700 dark:text-red-300 text-xs z-10">
                     {error}
                 </div>
             )}
 
             {/* Bottom Control Bar */}
-            <form onSubmit={handleTextSubmit} className="shrink-0 px-4 sm:px-6 py-3 pb-8 md:py-3 border-t border-zinc-800/50 z-10 bg-background/80 backdrop-blur-sm">
+            <form onSubmit={handleTextSubmit} className="shrink-0 px-4 sm:px-6 py-3 pb-8 md:py-3 border-t border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/90 backdrop-blur-md">
                 {/* Status Bar when connected */}
                 {isConnected && (
-                    <div className="mb-2 flex items-center justify-between bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-1.5">
+                    <div className="mb-2 flex items-center justify-between bg-emerald-500/15 border border-emerald-500/35 rounded-xl px-3 py-1.5">
                         <div className="flex items-center gap-2">
                             <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></div>
-                            <span className="text-[0.65rem] text-emerald-300">即時語音翻譯中 · {getLanguageName(sourceLang)} → {getLanguageName(targetLang)}</span>
+                            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">即時語音翻譯中 · {getLanguageName(sourceLang)} → {getLanguageName(targetLang)}</span>
                         </div>
                         <button
                             type="button"
                             onClick={disconnectLive}
-                            className="text-[0.65rem] text-zinc-400 hover:text-red-400 transition-colors px-2 py-0.5 rounded bg-zinc-800/50"
+                            className="text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 transition-colors px-2.5 py-0.5 rounded-md bg-surface dark:bg-zinc-800/70 border border-zinc-300 dark:border-zinc-700"
                         >
                             停止
                         </button>
@@ -819,12 +823,13 @@ const TranslatorView: React.FC = () => {
                         type="button"
                         onClick={toggleConnection}
                         disabled={isTranslating}
+                        aria-label={isConnected ? '停止語音翻譯' : '開始語音翻譯'}
                         className={`absolute left-3 top-1/2 -translate-y-1/2 p-1.5 rounded-full transition-all z-10 ${
                             isConnected
                                 ? 'text-red-500 hover:bg-red-500/10 animate-pulse'
                                 : isConnecting
-                                    ? 'text-yellow-500 animate-pulse'
-                                    : 'text-zinc-500 hover:text-emerald-400 hover:bg-zinc-800'
+                                    ? 'text-amber-500 animate-pulse'
+                                    : 'text-zinc-600 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
                         }`}
                         title={isConnected ? '停止語音翻譯' : '開始語音翻譯'}
                     >
@@ -842,11 +847,12 @@ const TranslatorView: React.FC = () => {
                         onChange={(e) => setInputText(e.target.value)}
                         placeholder={isConnected ? '語音翻譯中，也可輸入文字...' : isConnecting ? '正在連線...' : '輸入文字翻譯，或按左側🎙️語音翻譯'}
                         disabled={isTranslating || isConnecting}
-                        className={`w-full bg-zinc-900 border ${isConnected ? 'border-emerald-500/50 shadow-[0_0_10px_rgba(16,185,129,0.2)]' : 'border-zinc-700'} rounded-xl pl-12 pr-12 py-3 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-sm disabled:opacity-50 text-sm`}
+                        className={`w-full bg-background dark:bg-zinc-900 border ${isConnected ? 'border-emerald-500/50 shadow-[0_0_10px_rgba(16,185,129,0.2)]' : 'border-zinc-300 dark:border-zinc-700'} rounded-xl pl-12 pr-12 py-3 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-sm disabled:opacity-50 text-sm text-content placeholder:text-zinc-500 dark:placeholder:text-zinc-400`}
                     />
                     <button
                         type="submit"
                         disabled={!inputText.trim() || isTranslating || isConnecting}
+                        aria-label="傳送翻譯文字"
                         className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {isTranslating ? (

@@ -170,34 +170,35 @@ const RecorderTab: React.FC = () => {
     return (
         <div className="flex flex-col items-center justify-start pt-8 sm:pt-12 h-full w-full max-w-5xl px-4 sm:px-6 mx-auto animate-fade-in pb-10">
             {/* Visualizer Area */}
-            <div className="relative w-full max-w-4xl h-32 bg-zinc-900/50 rounded-xl border border-zinc-800 mb-6 overflow-hidden flex items-center justify-center shadow-inner">
+            <div className="relative w-full max-w-4xl h-32 bg-surface/90 rounded-2xl border border-zinc-200 dark:border-zinc-800 mb-6 overflow-hidden flex items-center justify-center shadow-inner">
                 <canvas ref={canvasRef} width={600} height={128} className="w-full h-full opacity-80" />
                 {!isRecording && !blob && (
-                    <div className="absolute text-zinc-600 text-sm font-mono">等待錄音...</div>
+                    <div className="absolute text-zinc-600 dark:text-zinc-400 text-sm font-mono">等待錄音...</div>
                 )}
                 {isRecording && (
-                    <div className={`absolute top-4 left-4 flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
+                    <div className={`absolute top-4 left-4 flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full border ${
                         isPaused
-                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                            : 'bg-red-500/15 text-red-300 border-red-500/30'
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                            : 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/40'
                     }`}>
-                        <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-amber-400' : 'bg-red-500 animate-pulse'}`} />
+                        <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-amber-500 dark:bg-amber-400' : 'bg-red-500 animate-pulse'}`} />
                         {isPaused ? '已暫停' : '錄音中'}
                     </div>
                 )}
-                <div className="absolute top-4 right-4 font-mono text-2xl font-bold text-primary tabular-nums drop-shadow-md">
+                <div className="absolute top-4 right-4 font-mono text-2xl font-bold text-primary tabular-nums drop-shadow-sm">
                     {formatTime(duration)}
                 </div>
             </div>
 
             {/* Controls */}
             <div className="flex flex-col items-center gap-6 w-full max-w-md">
-                <div className="flex items-center gap-4 w-full justify-center">
+                <div className="flex items-center gap-3 w-full justify-center">
                     <select
                         value={selectedFormat}
                         onChange={(e) => setSelectedFormat(e.target.value as AudioFormat)}
                         disabled={isRecording}
-                        className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 focus:border-primary outline-none disabled:opacity-50"
+                        aria-label="錄音格式"
+                        className="bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-content focus:border-primary outline-none disabled:opacity-50"
                     >
                         <option value="wav">WAV (無損 PCM)</option>
                         <option value="mp3">MP3 (通用格式)</option>
@@ -208,7 +209,8 @@ const RecorderTab: React.FC = () => {
                         value={selectedMicId}
                         onChange={(e) => setSelectedMicId(e.target.value)}
                         disabled={isRecording}
-                        className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 focus:border-primary outline-none disabled:opacity-50 max-w-[200px]"
+                        aria-label="選擇麥克風"
+                        className="bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-content focus:border-primary outline-none disabled:opacity-50 max-w-[220px]"
                     >
                         <option value="">預設麥克風</option>
                         {audioDevices.map(device => (
@@ -221,8 +223,9 @@ const RecorderTab: React.FC = () => {
                     {!isRecording ? (
                         <button
                             onClick={() => { requestWakeLock(); startRecording(selectedMicId, selectedFormat); }}
-                            className="w-16 h-16 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-500/20 transition-all hover:scale-105 active:scale-95"
+                            className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center shadow-lg shadow-red-600/25 transition-all hover:scale-105 active:scale-95"
                             title="開始錄音"
+                            aria-label="開始錄音"
                         >
                             <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /></svg>
                         </button>
@@ -231,7 +234,7 @@ const RecorderTab: React.FC = () => {
                             {!isPaused ? (
                                 <button
                                     onClick={pauseRecording}
-                                    className="h-14 px-5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-105 active:scale-95 text-sm font-medium"
+                                    className="h-14 px-5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-600/40 dark:border-amber-500/50 text-amber-800 dark:text-amber-300 flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-105 active:scale-95 text-sm font-semibold"
                                     title="暫停錄音"
                                 >
                                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
@@ -243,7 +246,7 @@ const RecorderTab: React.FC = () => {
                             ) : (
                                 <button
                                     onClick={resumeRecording}
-                                    className="h-14 px-5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-105 active:scale-95 text-sm font-medium"
+                                    className="h-14 px-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-600/40 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-300 flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-105 active:scale-95 text-sm font-semibold"
                                     title="繼續錄音"
                                 >
                                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
@@ -254,8 +257,9 @@ const RecorderTab: React.FC = () => {
                             )}
                             <button
                                 onClick={() => { releaseWakeLock(); stopRecording(); }}
-                                className="w-14 h-14 rounded-full bg-zinc-800 hover:bg-red-500/20 border-2 border-red-500 text-red-500 flex items-center justify-center shadow-lg transition-all hover:scale-105 active:scale-95"
+                                className="w-14 h-14 rounded-full bg-surface hover:bg-red-500/15 border-2 border-red-500 text-red-600 dark:text-red-400 flex items-center justify-center shadow-lg transition-all hover:scale-105 active:scale-95"
                                 title="停止並完成錄音"
+                                aria-label="停止並完成錄音"
                             >
                                 <div className="w-5 h-5 bg-current rounded-sm" />
                             </button>
@@ -264,16 +268,16 @@ const RecorderTab: React.FC = () => {
                 </div>
 
                 {isRecordingProcessing && (
-                    <div className="text-primary text-sm animate-pulse">正在處理錄音檔案...</div>
+                    <div className="text-primary text-sm font-medium animate-pulse">正在處理錄音檔案...</div>
                 )}
 
                 {error && (
-                    <div className="w-full text-center p-3 bg-red-500/10 border border-red-500/50 rounded-lg text-red-400 text-sm animate-fade-in-up">{error}</div>
+                    <div role="alert" className="w-full text-center p-3 bg-red-500/10 border border-red-500/40 rounded-xl text-red-600 dark:text-red-300 text-sm animate-fade-in-up">{error}</div>
                 )}
             </div>
 
             {blob && !isRecording && audioUrl && (
-                <div className="flex flex-col items-center gap-4 animate-fade-in-up mt-6 p-4 sm:p-5 bg-zinc-800/50 rounded-xl border border-zinc-700 w-full max-w-4xl mb-4">
+                <div className="flex flex-col items-center gap-4 animate-fade-in-up mt-6 p-4 sm:p-5 bg-surface/90 rounded-2xl border border-zinc-200 dark:border-zinc-700/80 shadow-lg w-full max-w-4xl mb-4">
                     {/* Audio Player */}
                     <div className="w-full">
                         <audio
@@ -287,7 +291,7 @@ const RecorderTab: React.FC = () => {
                         <button
                             onClick={handleGenerateSummary}
                             disabled={isSummarizing}
-                            className="flex-1 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 disabled:opacity-50"
+                            className="flex-1 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 disabled:opacity-50"
                         >
                             {isSummarizing ? (
                                 <>
@@ -302,14 +306,14 @@ const RecorderTab: React.FC = () => {
                             )}
                         </button>
 
-                        <button onClick={handleSave} className="px-4 py-2.5 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg text-sm font-medium flex items-center gap-2 transition-colors">
+                        <button onClick={handleSave} className="px-4 py-2.5 bg-zinc-200 dark:bg-zinc-700 hover:bg-zinc-300 dark:hover:bg-zinc-600 text-content rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
                             下載
                         </button>
                     </div>
 
                     {analysisError && (
-                        <div className="w-full text-center p-2 bg-red-500/10 border border-red-500/30 rounded text-red-300 text-xs animate-fade-in">
+                        <div role="alert" className="w-full text-center p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg text-red-600 dark:text-red-300 text-xs animate-fade-in">
                             {analysisError}
                         </div>
                     )}
@@ -317,7 +321,7 @@ const RecorderTab: React.FC = () => {
                     {summaryResult && (
                         <div className="w-full mt-1 animate-fade-in-up">
                             <div className="flex items-center justify-between mb-2">
-                                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">分析結果</h3>
+                                <h3 className="text-xs font-bold text-zinc-600 dark:text-zinc-300 uppercase tracking-wider">分析結果</h3>
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -325,12 +329,12 @@ const RecorderTab: React.FC = () => {
                                         setCopiedSummary(true);
                                         setTimeout(() => setCopiedSummary(false), 2000);
                                     }}
-                                    className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-300 transition-colors"
+                                    className="px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-content transition-colors"
                                 >
                                     {copiedSummary ? '✅ 已複製' : '📋 複製摘要'}
                                 </button>
                             </div>
-                            <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-4 sm:p-5 min-h-[220px] max-h-[60dvh] overflow-y-auto custom-scrollbar text-sm text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                            <div className="bg-background/70 border border-zinc-200 dark:border-zinc-700 rounded-xl p-4 sm:p-5 min-h-[220px] max-h-[60dvh] overflow-y-auto custom-scrollbar text-sm text-content whitespace-pre-wrap leading-relaxed">
                                 {summaryResult}
                             </div>
                         </div>
@@ -344,9 +348,9 @@ const RecorderTab: React.FC = () => {
 const RecorderView: React.FC = () => {
     return (
         <div className="flex flex-col h-full bg-background">
-            <div className="flex flex-col items-center pt-8 pb-4 bg-zinc-950/50 border-b border-zinc-800/50 pl-14 md:pl-0">
-                <h2 className="text-2xl font-bold text-zinc-100 mb-2 tracking-tight">獨立錄音室</h2>
-                <p className="text-zinc-500 text-xs">高品質音訊錄製 • 無 AI 介入 • 本地儲存</p>
+            <div className="flex flex-col items-center pt-8 pb-4 bg-surface/75 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/70 pl-14 md:pl-0">
+                <h2 className="text-2xl font-bold text-content mb-1.5 tracking-tight">獨立錄音室</h2>
+                <p className="text-zinc-600 dark:text-zinc-400 text-xs">高品質音訊錄製 · 無 AI 介入 · 本地儲存</p>
             </div>
             <div className="flex-1 overflow-y-auto pb-6 md:pb-0">
                 <RecorderTab />

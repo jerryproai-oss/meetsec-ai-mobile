@@ -42,17 +42,19 @@ const AppLayout: React.FC = () => {
   }[settings.uiFontSize] || 'text-sm';
 
   return (
-    <div className={`flex h-screen supports-[height:100dvh]:h-dvh bg-background text-zinc-100 overflow-hidden selection:bg-blue-500/30 ${fontFamilyClass} ${uiFontSizeClass}`}>
+    <div className={`flex h-screen supports-[height:100dvh]:h-dvh bg-background text-content overflow-hidden selection:bg-primary/25 ${fontFamilyClass} ${uiFontSizeClass}`}>
 
-      {/* 1. Left Sidebar (History & Settings) */}
+      {/* 1. History & Settings Sidebar */}
       <Sidebar />
 
       {/* Sidebar Toggle for when it is closed (Desktop/Mobile) */}
       {!isSidebarOpen && (
-        <div className="absolute top-4 left-4 z-50">
+        <div className="absolute top-3 left-3 z-50">
           <button
             onClick={() => setSidebarOpen(true)}
-            className="p-2 rounded-lg bg-surface border border-zinc-800 text-zinc-400 hover:text-white transition-colors shadow-lg backdrop-blur-sm bg-zinc-900/80"
+            aria-label="開啟側邊選單"
+            title="開啟側邊選單"
+            className="p-2.5 rounded-xl bg-surface/90 border border-zinc-200 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-300 hover:text-content hover:border-primary/50 transition-colors shadow-lg backdrop-blur-md"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
           </button>
@@ -71,14 +73,14 @@ const AppLayout: React.FC = () => {
 
         {/* Header/Status Bar - Hidden in chat mode for immersion */}
         {viewMode !== 'chat' && (
-        <header className="flex items-center justify-between px-6 py-3 border-b border-zinc-800/50 bg-background/50 backdrop-blur-sm z-10 shrink-0 pl-16 md:pl-6">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.5)]"></span>
-            <span className="text-xs font-mono text-zinc-500 tracking-wider">系統就緒 ({settings.appName})</span>
+        <header className="flex items-center justify-between px-6 py-3 border-b border-zinc-200/80 dark:border-zinc-800/70 bg-surface/65 backdrop-blur-md z-10 shrink-0 pl-16 md:pl-6">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" aria-hidden="true"></span>
+            <span className="text-xs font-mono font-medium text-zinc-700 dark:text-zinc-300 tracking-wide">系統就緒 · {settings.appName}</span>
           </div>
-          <div className="text-xs text-zinc-600 font-mono flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-zinc-700"></span>
-            {getModelDisplayName(settings.geminiLiveModel)}
+          <div className="text-xs text-zinc-700 dark:text-zinc-300 font-mono flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700/70">
+            <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+            <span>{getModelDisplayName(settings.geminiLiveModel)}</span>
           </div>
         </header>
         )}
@@ -95,7 +97,7 @@ const AppLayout: React.FC = () => {
           )}
 
           {viewMode === 'recording' ? (
-            <div className="flex-1 relative flex flex-col min-h-0 bg-zinc-950 z-30">
+            <div className="flex-1 relative flex flex-col min-h-0 bg-background z-30">
               <RecorderView />
             </div>
           ) : viewMode === 'translator' ? (
@@ -136,24 +138,24 @@ const AppLayout: React.FC = () => {
 
       {/* Mobile Bottom Navigation Bar (Visible ONLY on Mobile + Meeting Mode) */}
       {viewMode === 'meeting' && (
-        <div className="md:hidden fixed bottom-0 left-0 w-full z-[100] bg-zinc-900 border-t border-white/10 pb-6 pt-1">
+        <nav aria-label="行動版檢視切換" className="md:hidden fixed bottom-0 left-0 w-full z-[100] bg-surface/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 pb-6 pt-1">
           <div className="flex items-center p-2 gap-2">
             <button
               onClick={() => setIsMobileAssistantOpen(false)}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl transition-all ${!isMobileAssistantOpen ? 'bg-zinc-800 text-white' : 'text-zinc-500 active:bg-zinc-800/50'}`}
+              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition-all ${!isMobileAssistantOpen ? 'bg-primary text-white shadow-md shadow-primary/20' : 'text-zinc-600 dark:text-zinc-400 hover:text-content active:bg-zinc-200/60 dark:active:bg-zinc-800/50'}`}
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
-              <span className="text-sm font-medium">即時逐字稿</span>
+              <span className="text-sm">即時逐字稿</span>
             </button>
             <button
               onClick={() => setIsMobileAssistantOpen(true)}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl transition-all ${isMobileAssistantOpen ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'text-zinc-500 active:bg-zinc-800/50'}`}
+              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition-all ${isMobileAssistantOpen ? 'bg-primary text-white shadow-md shadow-primary/20' : 'text-zinc-600 dark:text-zinc-400 hover:text-content active:bg-zinc-200/60 dark:active:bg-zinc-800/50'}`}
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-              <span className="text-sm font-medium">AI 助手</span>
+              <span className="text-sm">AI 助手</span>
             </button>
           </div>
-        </div>
+        </nav>
       )}
 
     </div>

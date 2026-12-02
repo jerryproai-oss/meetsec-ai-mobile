@@ -373,24 +373,24 @@ const AssistantPanel: React.FC = () => {
                 onMouseDown={startResizing}
             />
 
-            <div className="p-4 border-b border-zinc-800 bg-surface/95 backdrop-blur-sm shrink-0 z-10">
-                <h2 className="font-bold text-zinc-200 flex items-center gap-2">
+            <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 bg-surface/95 backdrop-blur-sm shrink-0 z-10">
+                <h2 className="font-bold text-content flex items-center gap-2">
                     <svg className="w-4 h-4 text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                     AI 會議助手
                 </h2>
-                <div className="flex mt-3 bg-zinc-900 rounded-lg p-1 border border-zinc-800">
-                    <button onClick={() => setActiveTab('analysis')} className={`flex-1 py-1.5 font-medium rounded-md transition-all ${activeTab === 'analysis' ? 'bg-zinc-700 text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>會議摘要</button>
-                    <button onClick={() => setActiveTab('chat')} className={`flex-1 py-1.5 font-medium rounded-md transition-all ${activeTab === 'chat' ? 'bg-zinc-700 text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>AI 對話</button>
+                <div className="flex mt-3 bg-zinc-200/70 dark:bg-zinc-900 rounded-xl p-1 border border-zinc-300/70 dark:border-zinc-800">
+                    <button onClick={() => setActiveTab('analysis')} className={`flex-1 py-1.5 font-semibold rounded-lg transition-all text-xs ${activeTab === 'analysis' ? 'bg-surface text-content shadow-sm dark:bg-zinc-700 dark:text-white' : 'text-zinc-600 dark:text-zinc-400 hover:text-content'}`}>會議摘要</button>
+                    <button onClick={() => setActiveTab('chat')} className={`flex-1 py-1.5 font-semibold rounded-lg transition-all text-xs ${activeTab === 'chat' ? 'bg-surface text-content shadow-sm dark:bg-zinc-700 dark:text-white' : 'text-zinc-600 dark:text-zinc-400 hover:text-content'}`}>AI 對話</button>
                 </div>
             </div>
 
-            <div className="flex-1 bg-zinc-900/30 relative min-h-0 flex flex-col overflow-hidden">
+            <div className="flex-1 bg-background/40 relative min-h-0 flex flex-col overflow-hidden">
                 {/* ANALYSIS TAB CONTENT */}
                 {activeTab === 'analysis' && (
                     <div className="flex-1 flex flex-col relative min-h-0 h-full">
                         <div className="flex-1 overflow-y-auto p-4 custom-scrollbar space-y-4">
                             {error && (
-                                <div className="p-3 bg-red-900/20 border border-red-500/30 rounded-lg text-[0.9em] text-red-200 animate-fade-in-up">
+                                <div role="alert" className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-700 dark:text-red-200 animate-fade-in-up">
                                     {error}
                                 </div>
                             )}
@@ -398,46 +398,47 @@ const AssistantPanel: React.FC = () => {
                             {!hasContent && !analysisResult ? (
                                 <div className="flex flex-col mt-4">
                                     {/* Upload Box replaces Empty State */}
-                                    <div className="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-xl w-full max-w-lg mx-auto">
+                                    <div className="p-5 rounded-2xl bg-surface/90 border border-zinc-200 dark:border-zinc-800 shadow-lg w-full max-w-lg mx-auto">
                                         <div className="flex items-center justify-between mb-4">
-                                            <h3 className="text-sm font-bold text-zinc-300 flex items-center gap-2">
-                                                <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" /></svg>
+                                            <h3 className="text-sm font-bold text-content flex items-center gap-2">
+                                                <svg className="w-5 h-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" /></svg>
                                                 補充參考資料
                                             </h3>
-                                            <span className="text-[0.7em] text-zinc-500 bg-zinc-800/50 px-2 py-0.5 rounded-full">{safeTemporaryFiles.length} / 20</span>
+                                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300 bg-zinc-200/80 dark:bg-zinc-800/80 px-2.5 py-0.5 rounded-full">{safeTemporaryFiles.length} / 20</span>
                                         </div>
                                         <div className="space-y-3">
                                             <div className="max-h-48 overflow-y-auto custom-scrollbar pr-1 space-y-1.5 min-h-[80px]">
                                                 {safeTemporaryFiles.map(file => (
-                                                    <div key={file.id} className="group flex items-center justify-between bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/50 hover:border-zinc-500 rounded-xl px-3 py-2 transition-all text-left">
+                                                    <div key={file.id} className="group flex items-center justify-between bg-zinc-100 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-700/80 border border-zinc-200 dark:border-zinc-700/60 hover:border-zinc-400 dark:hover:border-zinc-500 rounded-xl px-3 py-2 transition-all text-left">
                                                         <div className="flex items-center gap-3 overflow-hidden">
-                                                            <div className="w-8 h-8 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
-                                                                <svg className="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                                            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                                                                <svg className="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                                                             </div>
-                                                            <span className="text-[0.85em] font-medium text-zinc-300 truncate" title={file.name}>{file.name}</span>
+                                                            <span className="text-sm font-medium text-content truncate" title={file.name}>{file.name}</span>
                                                         </div>
-                                                        <button onClick={() => removeTemporaryFile(file.id)} className="text-zinc-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all p-1.5 hover:bg-red-500/10 rounded-lg" title="移除">
+                                                        <button onClick={() => removeTemporaryFile(file.id)} aria-label={`移除 ${file.name}`} className="text-zinc-500 hover:text-red-500 opacity-75 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-all p-1.5 hover:bg-red-500/10 rounded-lg" title="移除">
                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                                                         </button>
                                                     </div>
                                                 ))}
                                                 {safeTemporaryFiles.length === 0 && (
-                                                    <div className="h-full min-h-[120px] flex flex-col items-center justify-center text-zinc-500 border-2 border-dashed border-zinc-700/50 hover:border-blue-500/30 hover:bg-blue-500/5 transition-all rounded-xl relative cursor-pointer" onClick={() => contextFileInputRef.current?.click()}>
-                                                        <svg className="w-8 h-8 opacity-50 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-                                                        <span className="text-[0.85em] font-medium">點擊上傳欲分析的檔案</span>
-                                                        <span className="text-[0.7em] opacity-70 mt-1">支援 PDF, Word, Excel, TXT 等</span>
+                                                    <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); contextFileInputRef.current?.click(); } }} className="h-full min-h-[120px] flex flex-col items-center justify-center text-zinc-600 dark:text-zinc-400 border-2 border-dashed border-zinc-300 dark:border-zinc-700/70 hover:border-primary/50 hover:bg-primary/5 transition-all rounded-xl relative cursor-pointer px-4 text-center" onClick={() => contextFileInputRef.current?.click()}>
+                                                        <svg className="w-8 h-8 opacity-70 mb-2 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                                                        <span className="text-sm font-medium text-content">點擊上傳欲分析的檔案</span>
+                                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">支援 PDF, Word, Excel, TXT 等</span>
                                                     </div>
                                                 )}
                                             </div>
                                             <input type="file" multiple ref={contextFileInputRef} onChange={handleContextFileChange} className="hidden" accept=".txt,.json,.md,.csv,.pdf,.doc,.docx,.xls,.xlsx" />
-                                            <div className="grid grid-cols-1 gap-3 pt-2 border-t border-zinc-800/50 mt-4">
+                                            <div className="grid grid-cols-1 gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800/70 mt-4">
                                                 {/* Template Selector */}
                                                 <div className="flex items-center gap-2">
-                                                    <svg className="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                                    <svg className="w-4 h-4 text-zinc-600 dark:text-zinc-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                                                     <select
                                                         value={settings.activeTemplateId}
                                                         onChange={(e) => updateSettings({ activeTemplateId: e.target.value })}
-                                                        className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-[0.8em] text-zinc-300 focus:outline-none focus:border-blue-500 transition-colors"
+                                                        aria-label="選擇摘要範本"
+                                                        className="flex-1 bg-background dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs text-content focus:outline-none focus:border-primary transition-colors"
                                                     >
                                                         {(settings.reportTemplates || []).map(t => (
                                                             <option key={t.id} value={t.id}>{t.name}</option>
@@ -445,7 +446,7 @@ const AssistantPanel: React.FC = () => {
                                                     </select>
                                                 </div>
                                                 <div className="grid grid-cols-2 gap-3">
-                                                <button onClick={() => contextFileInputRef.current?.click()} disabled={isParsing} className="py-2.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-500 rounded-xl text-[0.85em] font-medium text-zinc-300 hover:text-white transition-all flex items-center justify-center gap-2 disabled:opacity-50">
+                                                <button onClick={() => contextFileInputRef.current?.click()} disabled={isParsing} className="py-2.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 dark:hover:border-zinc-500 rounded-xl text-sm font-medium text-content transition-all flex items-center justify-center gap-2 disabled:opacity-50">
                                                     {isParsing ? (
                                                         <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
                                                     ) : (
@@ -456,7 +457,7 @@ const AssistantPanel: React.FC = () => {
                                                 <button 
                                                     disabled={safeTemporaryFiles.length === 0 || isAnalyzing}
                                                     onClick={() => handleAnalyze()}
-                                                    className="py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl text-[0.85em] font-bold transition-all shadow-lg shadow-blue-900/30 flex items-center justify-center gap-2 border border-blue-500/50 disabled:opacity-50 disabled:grayscale"
+                                                    className="py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl text-sm font-bold transition-all shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 border border-blue-500/50 disabled:opacity-50 disabled:grayscale"
                                                 >
                                                     {isAnalyzing ? (
                                                         <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
@@ -469,22 +470,22 @@ const AssistantPanel: React.FC = () => {
                                             </div>
                                         </div>
                                     </div>
-                                    <p className="text-center text-[0.85em] text-zinc-500 mt-6 select-none opacity-50">
-                                        或是開始會議並錄音，AI 會記錄內容...
+                                    <p className="text-center text-xs text-zinc-600 dark:text-zinc-400 mt-5 select-none">
+                                        或是開始會議並錄音，AI 會自動整理重點內容...
                                     </p>
                                 </div>
                             ) : (
                                 <>
                                     {!analysisResult && (
                                         <div className="flex flex-col gap-3 mt-10">
-                                            <p className="text-[0.85em] text-center text-zinc-500 mb-2">
-                                                使用 <span className="font-bold text-blue-400 uppercase ml-1">{settings.provider}</span> 生成報告
+                                            <p className="text-sm text-center text-zinc-600 dark:text-zinc-400 mb-2">
+                                                使用 <span className="font-bold text-primary uppercase ml-1">{settings.provider}</span> 生成報告
                                             </p>
 
                                             <button
                                                 onClick={() => handleAnalyze()}
                                                 disabled={isAnalyzing}
-                                                className="group relative w-full py-4 bg-gradient-to-r from-blue-600/20 to-purple-600/20 hover:from-blue-600/30 hover:to-purple-600/30 border border-blue-500/30 text-blue-100 rounded-xl flex items-center justify-center gap-2 transition-all overflow-hidden"
+                                                className="group relative w-full py-4 bg-gradient-to-r from-blue-600/20 to-purple-600/20 hover:from-blue-600/30 hover:to-purple-600/30 border border-blue-500/40 text-content dark:text-blue-100 rounded-xl font-semibold flex items-center justify-center gap-2 transition-all overflow-hidden"
                                             >
                                                 <div className={`absolute inset-0 bg-gradient-to-r from-blue-500/10 to-purple-500/10 transition-transform duration-1000 ${isAnalyzing ? 'translate-x-full' : '-translate-x-full group-hover:translate-x-0'}`}></div>
                                                 {isAnalyzing ? (
@@ -505,36 +506,38 @@ const AssistantPanel: React.FC = () => {
                                     {analysisResult && (
                                         <div className="animate-fade-in-up pb-2">
                                             <div className="flex items-center justify-between mb-3">
-                                                <h3 className="text-[0.85em] font-bold text-zinc-400 uppercase tracking-wider">分析結果</h3>
+                                                <h3 className="text-xs font-bold text-zinc-600 dark:text-zinc-300 uppercase tracking-wider">分析結果</h3>
                                                 <div className="flex gap-2 relative" ref={downloadMenuRef}>
-                                                    <button onClick={() => setAnalysisResult(null)} className="p-1 hover:bg-zinc-800 rounded text-zinc-500 hover:text-zinc-300" title="清除">
+                                                    <button onClick={() => setAnalysisResult(null)} className="p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg text-zinc-600 dark:text-zinc-400 hover:text-content transition-colors" title="清除" aria-label="清除分析結果">
                                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                                     </button>
                                                     <button
                                                         onClick={() => setShowDownloadMenu(!showDownloadMenu)}
-                                                        className="p-1 hover:bg-zinc-800 rounded text-blue-400 hover:text-blue-300"
+                                                        className="p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg text-primary transition-colors"
                                                         title="下載"
+                                                        aria-label="下載分析結果"
                                                     >
                                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
                                                     </button>
                                                     {showDownloadMenu && (
-                                                        <div className="absolute right-0 top-full mt-2 w-32 bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl z-50 overflow-hidden">
-                                                            <button onClick={() => { downloadAsWord(analysisResult, `${getFilename()}.doc`); setShowDownloadMenu(false); }} className="w-full text-left px-4 py-2 text-[0.85em] text-zinc-300 hover:bg-zinc-700 flex items-center gap-2"><span className="text-blue-400">W</span> Word</button>
-                                                            <button onClick={() => { downloadAsPDF(analysisResult, `${getFilename()}.pdf`); setShowDownloadMenu(false); }} className="w-full text-left px-4 py-2 text-[0.85em] text-zinc-300 hover:bg-zinc-700 flex items-center gap-2"><span className="text-red-400">P</span> PDF</button>
-                                                            <button onClick={() => { downloadAsMarkdown(analysisResult, `${getFilename()}.md`); setShowDownloadMenu(false); }} className="w-full text-left px-4 py-2 text-[0.85em] text-zinc-300 hover:bg-zinc-700 flex items-center gap-2"><span className="text-gray-400">M</span> Markdown</button>
+                                                        <div className="absolute right-0 top-full mt-2 w-36 bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl shadow-xl z-50 overflow-hidden">
+                                                            <button onClick={() => { downloadAsWord(analysisResult, `${getFilename()}.doc`); setShowDownloadMenu(false); }} className="w-full text-left px-4 py-2 text-xs font-medium text-content hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center gap-2"><span className="font-bold text-blue-600 dark:text-blue-400">W</span> Word</button>
+                                                            <button onClick={() => { downloadAsPDF(analysisResult, `${getFilename()}.pdf`); setShowDownloadMenu(false); }} className="w-full text-left px-4 py-2 text-xs font-medium text-content hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center gap-2"><span className="font-bold text-red-600 dark:text-red-400">P</span> PDF</button>
+                                                            <button onClick={() => { downloadAsMarkdown(analysisResult, `${getFilename()}.md`); setShowDownloadMenu(false); }} className="w-full text-left px-4 py-2 text-xs font-medium text-content hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center gap-2"><span className="font-bold text-zinc-600 dark:text-zinc-300">M</span> Markdown</button>
                                                         </div>
                                                     )}
                                                 </div>
                                             </div>
 
                                             {/* Regenerate with Template Toolbar */}
-                                            <div className="mb-3 p-3 bg-zinc-900/80 border border-zinc-800 rounded-xl space-y-2" ref={templateManagerRef}>
+                                            <div className="mb-3 p-3 bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-2" ref={templateManagerRef}>
                                                 <div className="flex items-center gap-2">
-                                                    <svg className="w-4 h-4 text-blue-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                                    <svg className="w-4 h-4 text-primary shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
                                                     <select
                                                         value={settings.activeTemplateId}
                                                         onChange={(e) => updateSettings({ activeTemplateId: e.target.value })}
-                                                        className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[0.75em] text-zinc-300 focus:outline-none focus:border-blue-500 transition-colors min-w-0"
+                                                        aria-label="摘要範本"
+                                                        className="flex-1 bg-background dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-primary transition-colors min-w-0"
                                                     >
                                                         {(settings.reportTemplates || []).map(t => (
                                                             <option key={t.id} value={t.id}>{t.name}</option>
@@ -543,7 +546,7 @@ const AssistantPanel: React.FC = () => {
                                                     <button
                                                         onClick={() => handleRegenerateWithTemplate()}
                                                         disabled={isAnalyzing}
-                                                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[0.75em] font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                                                        className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0"
                                                         title="使用選定的範本重新生成"
                                                     >
                                                         {isAnalyzing ? (
@@ -555,8 +558,9 @@ const AssistantPanel: React.FC = () => {
                                                     </button>
                                                     <button
                                                         onClick={() => setShowTemplateManager(!showTemplateManager)}
-                                                        className={`p-1.5 rounded-lg transition-colors shrink-0 ${showTemplateManager ? 'bg-blue-500/20 text-blue-400' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'}`}
+                                                        className={`p-1.5 rounded-lg transition-colors shrink-0 ${showTemplateManager ? 'bg-primary/20 text-primary' : 'text-zinc-600 dark:text-zinc-400 hover:text-content hover:bg-zinc-200 dark:hover:bg-zinc-800'}`}
                                                         title="管理範本"
+                                                        aria-label="管理範本"
                                                     >
                                                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                                                     </button>
@@ -564,11 +568,11 @@ const AssistantPanel: React.FC = () => {
 
                                                 {/* Template Manager Panel */}
                                                 {showTemplateManager && (
-                                                    <div className="mt-2 p-3 bg-zinc-800/80 border border-zinc-700/50 rounded-xl space-y-2 animate-fade-in-up">
+                                                    <div className="mt-2 p-3 bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-300 dark:border-zinc-700/60 rounded-xl space-y-2 animate-fade-in-up">
                                                         <div className="flex items-center justify-between">
-                                                            <span className="text-xs text-zinc-400 font-medium">📄 會議範本管理</span>
+                                                            <span className="text-xs text-zinc-700 dark:text-zinc-300 font-semibold">📄 會議範本管理</span>
                                                             {!isAddingTemplate && (
-                                                                <button onClick={() => setIsAddingTemplate(true)} className="text-[0.65rem] text-blue-400 hover:text-blue-300 flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/10">
+                                                                <button onClick={() => setIsAddingTemplate(true)} className="text-xs font-medium text-primary hover:underline flex items-center gap-1 px-2 py-0.5 rounded bg-primary/10">
                                                                     <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                                                                     新增範本
                                                                 </button>
@@ -576,30 +580,30 @@ const AssistantPanel: React.FC = () => {
                                                         </div>
 
                                                         {isAddingTemplate ? (
-                                                            <div className="space-y-2 p-2 bg-zinc-900/80 rounded-lg border border-zinc-700/50 animate-fade-in-up">
+                                                            <div className="space-y-2 p-2.5 bg-background/80 rounded-lg border border-zinc-300 dark:border-zinc-700/70 animate-fade-in-up">
                                                                 <input
                                                                     type="text"
                                                                     placeholder="範本名稱 (例: 📋 專案進度報告)"
                                                                     value={newTemplateName}
                                                                     onChange={(e) => setNewTemplateName(e.target.value)}
-                                                                    className="w-full bg-zinc-900 border border-zinc-600 rounded-lg px-3 py-1.5 text-xs text-white focus:border-blue-500 outline-none"
+                                                                    className="w-full bg-surface dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 py-1.5 text-xs text-content focus:border-primary outline-none"
                                                                     autoFocus
                                                                 />
                                                                 <textarea
                                                                     placeholder="範本指令 (例: 請整理一份專案進度報告，包含...)"
                                                                     value={newTemplatePrompt}
                                                                     onChange={(e) => setNewTemplatePrompt(e.target.value)}
-                                                                    className="w-full bg-zinc-900 border border-zinc-600 rounded-lg px-3 py-1.5 text-xs text-white focus:border-blue-500 outline-none h-20 resize-none"
+                                                                    className="w-full bg-surface dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 py-1.5 text-xs text-content focus:border-primary outline-none h-20 resize-none leading-relaxed"
                                                                 />
                                                                 <div className="flex justify-end gap-2">
-                                                                    <button onClick={() => { setIsAddingTemplate(false); setNewTemplateName(''); setNewTemplatePrompt(''); }} className="text-xs text-zinc-400 hover:text-white px-2 py-1">取消</button>
-                                                                    <button onClick={handleAddTemplate} disabled={!newTemplateName.trim() || !newTemplatePrompt.trim()} className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3 py-1 rounded-lg disabled:opacity-50">儲存</button>
+                                                                    <button onClick={() => { setIsAddingTemplate(false); setNewTemplateName(''); setNewTemplatePrompt(''); }} className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-content px-2 py-1">取消</button>
+                                                                    <button onClick={handleAddTemplate} disabled={!newTemplateName.trim() || !newTemplatePrompt.trim()} className="text-xs font-medium bg-primary hover:bg-primary/90 text-white px-3 py-1 rounded-lg disabled:opacity-50">儲存</button>
                                                                 </div>
                                                             </div>
                                                         ) : (
                                                             <div className="space-y-1 max-h-48 overflow-y-auto custom-scrollbar">
                                                                 {(settings.reportTemplates || []).map(template => (
-                                                                    <div key={template.id} className="group flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-zinc-700/50 transition-colors">
+                                                                    <div key={template.id} className="group flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-700/50 transition-colors">
                                                                         <button
                                                                             onClick={() => {
                                                                                 updateSettings({ activeTemplateId: template.id });
@@ -608,8 +612,8 @@ const AssistantPanel: React.FC = () => {
                                                                             }}
                                                                             className={`flex-1 text-left text-xs truncate transition-colors ${
                                                                                 settings.activeTemplateId === template.id
-                                                                                    ? 'text-blue-300 font-medium'
-                                                                                    : 'text-zinc-400 group-hover:text-zinc-200'
+                                                                                    ? 'text-primary font-semibold'
+                                                                                    : 'text-zinc-700 dark:text-zinc-300 group-hover:text-content'
                                                                             }`}
                                                                             title={template.prompt}
                                                                         >
@@ -619,8 +623,9 @@ const AssistantPanel: React.FC = () => {
                                                                         {!template.isDefault && (
                                                                             <button
                                                                                 onClick={(e) => { e.stopPropagation(); handleDeleteTemplate(template.id); }}
-                                                                                className="text-zinc-600 hover:text-red-400 opacity-0 group-hover:opacity-100 p-1 transition-all"
+                                                                                className="text-zinc-500 hover:text-red-500 opacity-75 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 p-1 transition-all"
                                                                                 title="刪除此範本"
+                                                                                aria-label={`刪除範本 ${template.name}`}
                                                                             >
                                                                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                                                             </button>
@@ -633,8 +638,8 @@ const AssistantPanel: React.FC = () => {
                                                 )}
                                             </div>
 
-                                            <div className="prose prose-invert prose-sm max-w-none bg-zinc-900 p-4 rounded-xl border border-zinc-800/50 shadow-inner">
-                                                <div className="whitespace-pre-wrap font-mono text-[0.9em] leading-relaxed text-zinc-300">
+                                            <div className="prose dark:prose-invert prose-sm max-w-none bg-surface p-4 rounded-xl border border-zinc-200 dark:border-zinc-800/70 shadow-inner">
+                                                <div className="whitespace-pre-wrap font-mono text-sm leading-relaxed text-content">
                                                     {analysisResult}
                                                 </div>
                                             </div>
@@ -647,7 +652,7 @@ const AssistantPanel: React.FC = () => {
                         {/* Analysis Input Bar (Fixed Bottom, Force Visible) */}
                         <form
                             onSubmit={handleAnalysisSubmit}
-                            className="shrink-0 p-4 border-t border-zinc-700 bg-zinc-900 z-10"
+                            className="shrink-0 p-4 border-t border-zinc-200 dark:border-zinc-800 bg-surface/95 backdrop-blur-sm z-10"
                         >
                             <div className="relative flex items-center gap-2">
                                 {/* Preset Commands Button */}
@@ -655,19 +660,20 @@ const AssistantPanel: React.FC = () => {
                                     <button
                                         type="button"
                                         onClick={() => setShowPresetsMenu(!showPresetsMenu)}
-                                        className={`p-3 rounded-xl transition-all ${showPresetsMenu ? 'bg-zinc-700 text-white' : 'bg-zinc-800 text-zinc-400 hover:text-blue-400 hover:bg-zinc-700'}`}
+                                        className={`p-3 rounded-xl transition-all ${showPresetsMenu ? 'bg-primary text-white shadow-sm' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-primary hover:bg-zinc-200 dark:hover:bg-zinc-700'}`}
                                         title="常用指令"
+                                        aria-label="常用指令"
                                     >
                                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                                     </button>
 
                                     {/* Presets Popover */}
                                     {showPresetsMenu && (
-                                        <div className="absolute bottom-full left-0 mb-3 w-72 bg-zinc-800 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-[400px]">
-                                            <div className="p-3 border-b border-zinc-700 flex justify-between items-center bg-zinc-900/50">
-                                                <h3 className="text-sm font-semibold text-zinc-300">常用指令</h3>
+                                        <div className="absolute bottom-full left-0 mb-3 w-72 bg-surface border border-zinc-300 dark:border-zinc-700 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-[400px]">
+                                            <div className="p-3 border-b border-zinc-200 dark:border-zinc-700 flex justify-between items-center bg-zinc-100/80 dark:bg-zinc-900/50">
+                                                <h3 className="text-sm font-semibold text-content">常用指令</h3>
                                                 {!isAddingPreset && (
-                                                    <button onClick={() => setIsAddingPreset(true)} className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1">
+                                                    <button onClick={() => setIsAddingPreset(true)} className="text-xs font-medium text-primary hover:underline flex items-center gap-1">
                                                         <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                                                         新增
                                                     </button>
@@ -682,42 +688,43 @@ const AssistantPanel: React.FC = () => {
                                                             placeholder="按鈕名稱 (例: 整理摘要)"
                                                             value={newPresetName}
                                                             onChange={(e) => setNewPresetName(e.target.value)}
-                                                            className="w-full bg-zinc-900 border border-zinc-600 rounded px-2 py-1.5 text-xs text-white focus:border-blue-500 outline-none"
+                                                            className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-600 rounded-lg px-2.5 py-1.5 text-xs text-content focus:border-primary outline-none"
                                                             autoFocus
                                                         />
                                                         <textarea
                                                             placeholder="完整指令 (例: 請幫我整理...)"
                                                             value={newPresetPrompt}
                                                             onChange={(e) => setNewPresetPrompt(e.target.value)}
-                                                            className="w-full bg-zinc-900 border border-zinc-600 rounded px-2 py-1.5 text-xs text-white focus:border-blue-500 outline-none h-20 resize-none"
+                                                            className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-600 rounded-lg px-2.5 py-1.5 text-xs text-content focus:border-primary outline-none h-20 resize-none leading-relaxed"
                                                         />
                                                         <div className="flex justify-end gap-2">
-                                                            <button onClick={() => setIsAddingPreset(false)} className="text-xs text-zinc-400 hover:text-white">取消</button>
-                                                            <button onClick={handleAddPreset} className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded">儲存</button>
+                                                            <button onClick={() => setIsAddingPreset(false)} className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-content px-2 py-1">取消</button>
+                                                            <button onClick={handleAddPreset} className="text-xs font-medium bg-primary hover:bg-primary/90 text-white px-3 py-1.5 rounded-lg">儲存</button>
                                                         </div>
                                                     </div>
                                                 ) : (
                                                     <div className="space-y-1">
                                                         {(settings.presetCommands || []).map(preset => (
-                                                            <div key={preset.id} className="group flex items-center gap-2 p-2 rounded-lg hover:bg-zinc-700/50 transition-colors">
+                                                            <div key={preset.id} className="group flex items-center gap-2 p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/50 transition-colors">
                                                                 <button
                                                                     onClick={() => handleSelectPreset(preset.prompt)}
-                                                                    className="flex-1 text-left text-sm text-zinc-300 group-hover:text-white truncate"
+                                                                    className="flex-1 text-left text-sm text-content truncate"
                                                                     title={preset.prompt}
                                                                 >
                                                                     {preset.name}
                                                                 </button>
                                                                 <button
                                                                     onClick={(e) => { e.stopPropagation(); handleDeletePreset(preset.id); }}
-                                                                    className="text-zinc-600 hover:text-red-400 opacity-0 group-hover:opacity-100 p-1"
+                                                                    className="text-zinc-500 hover:text-red-500 opacity-75 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 p-1"
                                                                     title="刪除"
+                                                                    aria-label={`刪除常用指令 ${preset.name}`}
                                                                 >
                                                                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                                                 </button>
                                                             </div>
                                                         ))}
                                                         {(settings.presetCommands || []).length === 0 && (
-                                                            <div className="text-center text-xs text-zinc-500 py-4">暫無常用指令</div>
+                                                            <div className="text-center text-xs text-zinc-600 dark:text-zinc-400 py-4">暫無常用指令</div>
                                                         )}
                                                     </div>
                                                 )}
@@ -733,11 +740,12 @@ const AssistantPanel: React.FC = () => {
                                         onChange={(e) => setAnalysisInput(e.target.value)}
                                         placeholder={analysisResult ? "輸入指令 (例: 翻成英文、增加摘要)..." : "輸入指令 (例: 提供會議範本、只關注行銷)..."}
                                         disabled={isAnalyzing}
-                                        className={`w-full bg-zinc-800 border border-zinc-600 rounded-xl pl-4 pr-10 py-3 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary transition-all shadow-sm text-zinc-200 text-[0.9em] placeholder-zinc-500`}
+                                        className="w-full bg-background dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 rounded-xl pl-4 pr-10 py-3 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary transition-all shadow-sm text-content text-sm placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
                                     />
                                     <button
                                         type="submit"
                                         disabled={!analysisInput.trim() || isAnalyzing}
+                                        aria-label="執行指令"
                                         className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-secondary text-white rounded-lg hover:bg-secondary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         {isAnalyzing ? (
@@ -757,18 +765,18 @@ const AssistantPanel: React.FC = () => {
                     <div className="absolute inset-0 flex flex-col p-4">
                         <div ref={chatContainerRef} className="flex-1 overflow-y-auto space-y-4 mb-4 pr-1 custom-scrollbar">
                             {chatHistory.length === 0 && !isChatting ? (
-                                <div className="text-center text-zinc-500 mt-10 text-[0.85em] space-y-2">
-                                    <svg className="w-10 h-10 mx-auto text-zinc-600 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-                                    <p>您可以隨時輸入文字或語音與 AI 對話。</p>
-                                    <p className="text-zinc-600 text-xs">上傳檔案或啟動會議後，AI 將能使用更多背景資料回答。</p>
+                                <div className="text-center text-zinc-600 dark:text-zinc-400 mt-10 text-sm space-y-2">
+                                    <svg className="w-10 h-10 mx-auto text-zinc-500 dark:text-zinc-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+                                    <p className="font-medium text-content">您可以隨時輸入文字或語音與 AI 對話。</p>
+                                    <p className="text-zinc-600 dark:text-zinc-400 text-xs">上傳檔案或啟動會議後，AI 將能使用更多背景資料回答。</p>
                                 </div>
                             ) : (
                                 <>
                                     {chatHistory.map(msg => (
                                         <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-fade-in-up`}>
-                                            <div className={`px-3 py-2 rounded-xl max-w-[90%] shadow-sm ${msg.role === 'user'
-                                                ? 'bg-blue-600/20 text-blue-100 rounded-br-none border border-blue-500/30'
-                                                : 'bg-zinc-800 text-zinc-200 rounded-tl-none border border-zinc-700'
+                                            <div className={`px-3.5 py-2.5 rounded-xl max-w-[90%] shadow-sm text-sm leading-relaxed ${msg.role === 'user'
+                                                ? 'bg-blue-500/15 dark:bg-blue-600/20 text-content rounded-br-none border border-blue-500/30'
+                                                : 'bg-surface dark:bg-zinc-800 text-content rounded-tl-none border border-zinc-200 dark:border-zinc-700'
                                                 }`}>
                                                 {msg.content}
                                             </div>
@@ -776,7 +784,7 @@ const AssistantPanel: React.FC = () => {
                                     ))}
                                     {isChatting && (
                                         <div className="flex justify-start">
-                                            <div className="bg-zinc-800 rounded-2xl rounded-tl-none px-4 py-3 text-zinc-400 border border-zinc-700 flex items-center gap-1">
+                                            <div className="bg-surface dark:bg-zinc-800 rounded-2xl rounded-tl-none px-4 py-3 text-zinc-500 border border-zinc-200 dark:border-zinc-700 flex items-center gap-1">
                                                 <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce"></span>
                                                 <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce delay-100"></span>
                                                 <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce delay-200"></span>
@@ -795,15 +803,16 @@ const AssistantPanel: React.FC = () => {
                                     onChange={(e) => setChatInput(e.target.value)}
                                     placeholder={isListening ? "正在聆聽中..." : "輸入文字或點擊麥克風語音對話..."}
                                     disabled={isChatting}
-                                    className={`w-full bg-zinc-900 border ${isListening ? 'border-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.2)]' : 'border-zinc-700'} rounded-xl pl-10 pr-10 py-3 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary transition-all shadow-sm disabled:opacity-50`}
+                                    className={`w-full bg-surface dark:bg-zinc-900 border ${isListening ? 'border-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.2)]' : 'border-zinc-300 dark:border-zinc-700'} rounded-xl pl-10 pr-10 py-3 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary transition-all shadow-sm disabled:opacity-50 text-sm text-content placeholder:text-zinc-500 dark:placeholder:text-zinc-400`}
                                 />
                                 <button
                                     type="button"
                                     onClick={toggleListening}
                                     disabled={isChatting}
+                                    aria-label={isListening ? '停止語音輸入' : '開始語音輸入'}
                                     className={`absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full transition-all ${isListening
                                         ? 'text-red-500 hover:bg-red-500/10 animate-pulse'
-                                        : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
+                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content hover:bg-zinc-200 dark:hover:bg-zinc-800'
                                         }`}
                                 >
                                     {isListening ? (
@@ -815,6 +824,7 @@ const AssistantPanel: React.FC = () => {
                                 <button
                                     type="submit"
                                     disabled={!chatInput.trim() || isChatting}
+                                    aria-label="傳送對話訊息"
                                     className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-secondary text-white rounded-lg hover:bg-secondary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>

@@ -43,35 +43,35 @@ const hexToRgb = (hex: string): string => {
 export const THEME_PRESETS: Record<ThemePreset, { name: string, colors: AppSettings['customColors'] }> = {
   dark: {
     name: '經典暗色 (Classic Dark)',
-    colors: { background: '#0F1219', surface: '#1A1D27', primary: '#6C9FFF', secondary: '#B794F6', text: '#E8ECF4', icon: '#6E7A8A' }
+    colors: { background: '#0F1219', surface: '#1A1D27', primary: '#6C9FFF', secondary: '#B794F6', text: '#E8ECF4', icon: '#94A3B8' }
   },
   black: {
     name: '曜石純黑 (Obsidian)',
-    colors: { background: '#000000', surface: '#0A0A0A', primary: '#60A5FA', secondary: '#A78BFA', text: '#F5F5F5', icon: '#525252' }
+    colors: { background: '#000000', surface: '#0A0A0A', primary: '#60A5FA', secondary: '#A78BFA', text: '#F5F5F5', icon: '#8A8A8A' }
   },
   ocean: {
     name: '深海湛藍 (Deep Ocean)',
-    colors: { background: '#0B1622', surface: '#132238', primary: '#34D399', secondary: '#F472B6', text: '#E2E8F0', icon: '#64748B' }
+    colors: { background: '#0B1622', surface: '#132238', primary: '#34D399', secondary: '#F472B6', text: '#E2E8F0', icon: '#94A3B8' }
   },
   light: {
     name: '霧白輕盈 (Mist Light)',
-    colors: { background: '#F8FAFC', surface: '#FFFFFF', primary: '#3B82F6', secondary: '#8B5CF6', text: '#0F172A', icon: '#64748B' }
+    colors: { background: '#F8FAFC', surface: '#FFFFFF', primary: '#2563EB', secondary: '#7C3AED', text: '#0F172A', icon: '#475569' }
   },
   aurora: {
     name: '極光幻彩 (Aurora)',
-    colors: { background: '#0C1222', surface: '#141E33', primary: '#22D3EE', secondary: '#A78BFA', text: '#E0F2FE', icon: '#5B7A9D' }
+    colors: { background: '#0C1222', surface: '#141E33', primary: '#22D3EE', secondary: '#A78BFA', text: '#E0F2FE', icon: '#8BA7C7' }
   },
   sakura: {
     name: '櫻花和風 (Sakura)',
-    colors: { background: '#1A1018', surface: '#261A24', primary: '#F9A8D4', secondary: '#FDE68A', text: '#FDF2F8', icon: '#9D7A8A' }
+    colors: { background: '#1A1018', surface: '#261A24', primary: '#F9A8D4', secondary: '#FDE68A', text: '#FDF2F8', icon: '#C29CB0' }
   },
   ember: {
     name: '琥珀暖光 (Ember)',
-    colors: { background: '#1A1008', surface: '#271C10', primary: '#F59E0B', secondary: '#EF4444', text: '#FEF3C7', icon: '#92734A' }
+    colors: { background: '#1A1008', surface: '#271C10', primary: '#F59E0B', secondary: '#EF4444', text: '#FEF3C7', icon: '#B9986E' }
   },
   twilight: {
     name: '暮光靛紫 (Twilight)',
-    colors: { background: '#0E0A1A', surface: '#1A1332', primary: '#C084FC', secondary: '#38BDF8', text: '#EDE9FE', icon: '#7C6A9B' }
+    colors: { background: '#0E0A1A', surface: '#1A1332', primary: '#C084FC', secondary: '#38BDF8', text: '#EDE9FE', icon: '#A795C7' }
   }
 };
 
@@ -269,7 +269,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       root.style.setProperty('--color-secondary', hexToRgb(colors.secondary));
       root.style.setProperty('--color-accent', hexToRgb(colors.secondary));
       root.style.setProperty('--color-text', hexToRgb(colors.text || '#e4e4e7'));
-      root.style.setProperty('--color-icon', hexToRgb(colors.icon || '#71717a'));
+      root.style.setProperty('--color-icon', hexToRgb(colors.icon || '#94a3b8'));
+
+      const cleanBg = colors.background.replace('#', '');
+      const bgLum = cleanBg.length === 6
+        ? (0.299 * parseInt(cleanBg.substring(0, 2), 16) +
+           0.587 * parseInt(cleanBg.substring(2, 4), 16) +
+           0.114 * parseInt(cleanBg.substring(4, 6), 16)) / 255
+        : 0;
+      const isLightBg = bgLum > 0.5;
+      root.style.colorScheme = isLightBg ? 'light' : 'dark';
+      root.style.setProperty('--color-muted', isLightBg ? '71 85 105' : '161 161 170');
+      root.style.setProperty('--color-border', isLightBg ? '203 213 225' : '63 63 70');
+      root.style.setProperty('--glass-bg', isLightBg ? 'rgba(255, 255, 255, 0.88)' : 'rgba(18, 22, 34, 0.78)');
+      root.style.setProperty('--glass-border', isLightBg ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.12)');
+      root.style.setProperty('--glass-highlight', isLightBg ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.06)');
+      root.style.setProperty('--scrollbar-thumb', isLightBg ? '#94a3b8' : '#52525b');
     };
 
     applyColors();

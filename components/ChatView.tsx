@@ -750,16 +750,16 @@ const ChatView: React.FC = () => {
             </div>
 
             {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-800/50 z-10 bg-background/80 backdrop-blur-sm pl-14 md:pl-4">
+            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md pl-14 md:pl-4">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <div className={`w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center shadow-lg text-lg ${isActive ? 'shadow-purple-500/50 animate-pulse' : 'shadow-purple-500/30'}`}>
                             🏠
                         </div>
                         <div>
-                            <h2 className="text-base font-bold text-zinc-100">小家人</h2>
-                            <p className="text-[0.65rem] text-zinc-500 flex items-center gap-1">
-                                <span className={`w-1.5 h-1.5 rounded-full inline-block ${isConnected ? 'bg-green-400' : isConnecting ? 'bg-yellow-400 animate-pulse' : 'bg-zinc-600'}`}></span>
+                            <h2 className="text-base font-bold text-content">小家人</h2>
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                                <span className={`w-2 h-2 rounded-full inline-block ${isConnected ? 'bg-green-500' : isConnecting ? 'bg-amber-400 animate-pulse' : 'bg-zinc-500 dark:bg-zinc-400'}`}></span>
                                 {isConnected ? '🎙️ 語音對話中...' : isConnecting ? '🔄 連線中...' : '點擊麥克風開始語音聊天 💜'}
                             </p>
                         </div>
@@ -774,12 +774,12 @@ const ChatView: React.FC = () => {
                                     setManualLocationInput(userLocation.label);
                                 }
                             }}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 transition-all max-w-[140px] ${
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 transition-all max-w-[140px] ${
                                 userLocation
-                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
+                                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/25'
                                     : showLocationPanel
-                                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                        : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                                        ? 'bg-purple-500/20 text-purple-800 dark:text-purple-200 border border-purple-500/40'
+                                        : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'
                             }`}
                             title={userLocation ? `目前位置：${userLocation.label}` : '設定目前位置以便查詢附近與天氣資訊'}
                         >
@@ -792,8 +792,9 @@ const ChatView: React.FC = () => {
                                 setShowVoicePanel(!showVoicePanel);
                                 setShowLocationPanel(false);
                             }}
-                            className={`p-2 rounded-lg transition-all ${showVoicePanel ? 'bg-purple-500/20 text-purple-400' : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'}`}
+                            className={`p-2 rounded-lg transition-all ${showVoicePanel ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'}`}
                             title="語音設定"
+                            aria-label="語音設定"
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                         </button>
@@ -805,7 +806,7 @@ const ChatView: React.FC = () => {
                                     setMessages([]);
                                     setShowSuggestions(true);
                                 }}
-                                className="px-2.5 py-1.5 text-[0.65rem] bg-zinc-800 text-zinc-400 rounded-lg hover:bg-zinc-700 hover:text-zinc-200 transition-colors"
+                                className="px-2.5 py-1.5 text-xs font-medium bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-lg hover:bg-zinc-300 dark:hover:bg-zinc-700 hover:text-content transition-colors"
                                 title="開啟新對話"
                             >
                                 🔄 新對話
@@ -816,27 +817,27 @@ const ChatView: React.FC = () => {
 
                 {/* Location Panel */}
                 {showLocationPanel && (
-                    <div className="mt-3 p-3 bg-zinc-900/90 border border-zinc-700/60 rounded-xl space-y-2.5 animate-fade-in-up">
+                    <div className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-2.5 animate-fade-in-up">
                         <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs text-zinc-300 font-medium">📍 位置與在地網路查詢設定</span>
+                            <span className="text-xs text-content font-semibold">📍 位置與在地網路查詢設定</span>
                             {userLocation && (
                                 <button
                                     onClick={handleClearLocation}
-                                    className="text-[0.65rem] text-zinc-400 hover:text-red-400 transition-colors"
+                                    className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-red-500 transition-colors"
                                 >
                                     清除位置
                                 </button>
                             )}
                         </div>
                         {userLocation && (
-                            <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                            <div className="text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
                                 <span className="truncate">
                                     目前位置：<strong>{userLocation.label}</strong>
                                     {userLocation.latitude !== undefined && userLocation.longitude !== undefined
                                         ? ` (${userLocation.latitude.toFixed(3)}, ${userLocation.longitude.toFixed(3)})`
                                         : ''}
                                 </span>
-                                <span className="text-[0.6rem] text-emerald-400/80 shrink-0">
+                                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
                                     {userLocation.source === 'gps' ? 'GPS' : '手動'}
                                 </span>
                             </div>
@@ -846,7 +847,7 @@ const ChatView: React.FC = () => {
                                 type="button"
                                 onClick={handleDetectLocation}
                                 disabled={isLocating}
-                                className="px-3 py-1.5 text-xs rounded-lg bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition-colors disabled:opacity-50 shrink-0"
+                                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-800 dark:text-purple-200 border border-purple-500/40 transition-colors disabled:opacity-50 shrink-0"
                             >
                                 {isLocating ? '📡 定位中...' : '📡 自動抓取目前位置'}
                             </button>
@@ -856,21 +857,21 @@ const ChatView: React.FC = () => {
                                     value={manualLocationInput}
                                     onChange={(e) => setManualLocationInput(e.target.value)}
                                     placeholder="或手動輸入地點（如：台北市信義區）"
-                                    className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-purple-500 placeholder:text-zinc-600"
+                                    className="flex-1 min-w-0 bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-content focus:outline-none focus:border-purple-500 placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
                                 />
                                 <button
                                     type="submit"
                                     disabled={!manualLocationInput.trim()}
-                                    className="px-3 py-1.5 text-xs rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 disabled:opacity-40 shrink-0"
+                                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-content border border-zinc-300 dark:border-zinc-700 disabled:opacity-40 shrink-0"
                                 >
                                     套用
                                 </button>
                             </form>
                         </div>
                         {locationError && (
-                            <p className="text-[0.7rem] text-red-400">{locationError}</p>
+                            <p role="alert" className="text-xs text-red-600 dark:text-red-400">{locationError}</p>
                         )}
-                        <p className="text-[0.6rem] text-zinc-500">
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                             ✨ 開啟位置後，問小家人「附近美食」「今天天氣」「怎麼去…」會自動結合位置與 Google 搜尋查最新資料
                         </p>
                     </div>
@@ -878,11 +879,11 @@ const ChatView: React.FC = () => {
 
                 {/* Voice Selection Panel */}
                 {showVoicePanel && (
-                    <div className="mt-3 p-3 bg-zinc-900/80 border border-zinc-700/50 rounded-xl space-y-3 animate-fade-in-up">
+                    <div className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3 animate-fade-in-up">
                         <div className="flex items-center justify-between">
-                            <span className="text-xs text-zinc-400">🎙️ Gemini AI 語音角色</span>
+                            <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">🎙️ Gemini AI 語音角色</span>
                             {isConnected && (
-                                <span className="text-[0.55rem] text-amber-400/80">⚠️ 需重新連線才能切換語音</span>
+                                <span className="text-xs text-amber-700 dark:text-amber-300">⚠️ 需重新連線才能切換語音</span>
                             )}
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -892,19 +893,19 @@ const ChatView: React.FC = () => {
                                     onClick={() => setSelectedVoice(v.name)}
                                     className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-all text-left ${
                                         selectedVoice === v.name
-                                            ? 'bg-purple-500/20 border-purple-500/50 text-purple-200'
-                                            : 'bg-zinc-800/50 border-zinc-700/50 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600'
+                                            ? 'bg-purple-500/20 border-purple-500/50 text-purple-900 dark:text-purple-200 font-semibold'
+                                            : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600'
                                     }`}
                                 >
                                     <span className="text-sm">{v.gender === '女聲' ? '👩' : '👨'}</span>
                                     <div>
                                         <p className="text-xs font-medium">{v.label}</p>
-                                        <p className="text-[0.55rem] text-zinc-500">{v.gender}</p>
+                                        <p className="text-xs text-zinc-600 dark:text-zinc-400">{v.gender}</p>
                                     </div>
                                 </button>
                             ))}
                         </div>
-                        <p className="text-[0.55rem] text-zinc-600">✨ 使用 Gemini Live API 即時語音對話</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400">✨ 使用 Gemini Live API 即時語音對話</p>
                     </div>
                 )}
             </div>
@@ -915,18 +916,18 @@ const ChatView: React.FC = () => {
                     <div className="flex flex-col items-center justify-center h-full gap-6">
                         {/* Hero Section */}
                         <div className="relative">
-                            <div className={`w-28 h-28 rounded-full bg-gradient-to-br from-purple-500/20 to-pink-500/20 border-2 ${isActive ? 'border-purple-400 animate-pulse' : 'border-purple-500/30'} flex items-center justify-center text-5xl transition-all`}>
+                            <div className={`w-28 h-28 rounded-full bg-gradient-to-br from-purple-500/20 to-pink-500/20 border-2 ${isActive ? 'border-purple-400 animate-pulse' : 'border-purple-500/40'} flex items-center justify-center text-5xl transition-all`}>
                                 🏠
                             </div>
                             {/* Decorative rings */}
-                            <div className="absolute inset-[-8px] rounded-full border border-purple-500/10 animate-ping" style={{animationDuration: '3s'}}></div>
-                            <div className="absolute inset-[-16px] rounded-full border border-purple-500/5" style={{animationDuration: '4s'}}></div>
+                            <div className="absolute inset-[-8px] rounded-full border border-purple-500/15 animate-ping" style={{animationDuration: '3s'}}></div>
+                            <div className="absolute inset-[-16px] rounded-full border border-purple-500/10" style={{animationDuration: '4s'}}></div>
                         </div>
 
-                        <div className="text-center">
-                            <p className="text-zinc-200 text-base font-medium mb-1">嗨～我是你的小家人 💜</p>
-                            <p className="text-zinc-500 text-xs">按下方的麥克風按鈕，我們來聊聊天吧！</p>
-                            <p className="text-zinc-600 text-[0.6rem] mt-1">也可以輸入文字訊息</p>
+                        <div className="text-center space-y-1">
+                            <p className="text-content text-base font-semibold">嗨～我是你的小家人 💜</p>
+                            <p className="text-zinc-600 dark:text-zinc-300 text-xs">按下方的麥克風按鈕，我們來聊聊天吧！</p>
+                            <p className="text-zinc-600 dark:text-zinc-400 text-xs">也可以直接輸入文字訊息或點選下方話題</p>
                         </div>
 
                         {/* Quick Suggestions */}
@@ -940,7 +941,7 @@ const ChatView: React.FC = () => {
                                 <button
                                     key={q}
                                     onClick={() => sendTextMessage(q)}
-                                    className="px-3 py-1.5 text-xs bg-purple-500/10 text-purple-300 rounded-full border border-purple-500/20 hover:bg-purple-500/20 transition-colors"
+                                    className="px-3.5 py-1.5 text-xs font-medium bg-purple-500/15 text-purple-800 dark:text-purple-200 rounded-full border border-purple-500/30 hover:bg-purple-500/25 transition-colors"
                                 >
                                     {q}
                                 </button>
@@ -958,13 +959,13 @@ const ChatView: React.FC = () => {
                                 )}
                                 <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 ${
                                     msg.role === 'user'
-                                        ? 'bg-purple-600/30 border border-purple-500/30 text-zinc-100 rounded-br-md'
-                                        : 'bg-zinc-800/80 border border-zinc-700/50 text-zinc-200 rounded-bl-md'
+                                        ? 'bg-purple-600/20 dark:bg-purple-600/30 border border-purple-500/35 text-content rounded-br-md'
+                                        : 'bg-surface/95 dark:bg-zinc-800/85 border border-zinc-200 dark:border-zinc-700/60 text-content rounded-bl-md'
                                 } ${msg.isPartial ? 'opacity-80' : ''}`}>
                                     <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.text}</p>
                                     {msg.sources && msg.sources.length > 0 && (
-                                        <div className="mt-2 pt-2 border-t border-zinc-700/50 space-y-1">
-                                            <p className="text-[0.6rem] text-zinc-400">🔎 網路參考來源：</p>
+                                        <div className="mt-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-700/60 space-y-1.5">
+                                            <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">🔎 網路參考來源：</p>
                                             <div className="flex flex-wrap gap-1.5">
                                                 {msg.sources.map((src, idx) => (
                                                     <a
@@ -972,7 +973,7 @@ const ChatView: React.FC = () => {
                                                         href={src.uri}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
-                                                        className="text-[0.65rem] px-2 py-0.5 rounded bg-zinc-900/80 border border-zinc-700 text-purple-300 hover:text-purple-200 hover:border-purple-500/50 truncate max-w-[200px]"
+                                                        className="text-xs px-2.5 py-0.5 rounded-md bg-background/80 dark:bg-zinc-900/80 border border-zinc-300 dark:border-zinc-700 text-purple-700 dark:text-purple-300 hover:border-purple-500/50 truncate max-w-[220px]"
                                                         title={src.title}
                                                     >
                                                         {src.title} ↗
@@ -981,12 +982,12 @@ const ChatView: React.FC = () => {
                                             </div>
                                         </div>
                                     )}
-                                    <div className={`flex items-center gap-2 mt-1 ${msg.role === 'user' ? 'justify-end' : ''}`}>
-                                        <span className={`text-[0.55rem] ${msg.role === 'user' ? 'text-purple-400/60' : 'text-zinc-600'}`}>
+                                    <div className={`flex items-center gap-2 mt-1.5 ${msg.role === 'user' ? 'justify-end' : ''}`}>
+                                        <span className={`text-xs ${msg.role === 'user' ? 'text-purple-700 dark:text-purple-300' : 'text-zinc-600 dark:text-zinc-400'}`}>
                                             {msg.isPartial ? '...' : formatTime(msg.timestamp)}
                                         </span>
                                         {msg.role === 'user' && !msg.isPartial && (
-                                            <span className="text-[0.5rem] text-purple-400/40">🎤</span>
+                                            <span className="text-xs text-purple-700 dark:text-purple-300" aria-hidden="true">🎤</span>
                                         )}
                                     </div>
                                 </div>
@@ -997,11 +998,12 @@ const ChatView: React.FC = () => {
             </div>
 
             {/* Bottom Control Area */}
-            <div className="shrink-0 z-10 bg-background/80 backdrop-blur-sm border-t border-zinc-800/50">
+            <div className="shrink-0 z-10 bg-surface/90 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800/70">
                 {/* Large Mic Button */}
                 <div className="flex justify-center py-4 pb-2">
                     <button
                         onClick={toggleConnection}
+                        aria-label={isConnected ? '結束語音對話' : isConnecting ? '連線中' : '開始語音對話'}
                         className={`relative w-20 h-20 rounded-full flex items-center justify-center transition-all duration-300 ${
                             isConnected
                                 ? 'bg-gradient-to-br from-red-500 to-red-600 shadow-lg shadow-red-500/40 hover:shadow-red-500/60 scale-110'
@@ -1040,7 +1042,7 @@ const ChatView: React.FC = () => {
                 </div>
 
                 {/* Status text */}
-                <p className="text-center text-[0.6rem] text-zinc-600 mb-2">
+                <p className="text-center text-xs text-zinc-600 dark:text-zinc-400 mb-2 font-medium">
                     {isConnected ? '正在聆聽...直接說話即可 🎙️' : isConnecting ? '正在連線到小家人...' : '點擊麥克風開始語音對話'}
                 </p>
 
@@ -1053,11 +1055,12 @@ const ChatView: React.FC = () => {
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             placeholder={isConnected ? '也可以打字傳訊息...' : '輸入文字訊息...'}
-                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all shadow-sm text-sm placeholder:text-zinc-600"
+                            className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all shadow-sm text-sm text-content placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
                         />
                         <button
                             type="submit"
                             disabled={!input.trim()}
+                            aria-label="傳送文字訊息"
                             className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>

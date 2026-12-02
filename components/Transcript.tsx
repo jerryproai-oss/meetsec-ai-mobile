@@ -124,7 +124,7 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
             {/* 2. Speaker Label (Inline Rename) */}
             {speakerNameRaw && (
                 isRenamingSpeaker ? (
-                    <div className="flex items-center gap-1 shrink-0 mr-2 bg-zinc-900 border border-amber-500/50 rounded px-1 py-0">
+                    <div className="flex items-center gap-1 shrink-0 mr-2 bg-surface border border-amber-500/50 rounded-md px-1.5 py-0.5">
                         <input
                             type="text"
                             value={renameSpeakerValue}
@@ -134,7 +134,6 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                                     if (isImeComposing(e)) return;
                                     e.preventDefault();
                                     setIsRenamingSpeaker(false);
-                                    // Default to Single (Update Line Text directly)
                                     const newName = renameSpeakerValue.trim();
                                     if (newName && newName !== speakerNameRaw) {
                                         const newLine = rawLine.replace(speakerNameRaw, newName);
@@ -146,7 +145,7 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                             }}
                             onClick={(e) => e.stopPropagation()}
                             autoFocus
-                            className="font-bold text-amber-500 bg-transparent border-none text-sm outline-none w-20"
+                            className="font-bold text-amber-600 dark:text-amber-400 bg-transparent border-none text-sm outline-none w-20"
                         />
                         <button
                             onClick={(e) => {
@@ -158,7 +157,7 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                                     onUpdateLine(newLine);
                                 }
                             }}
-                            className="px-1 py-0 text-[10px] bg-zinc-800 text-zinc-300 hover:text-white rounded border border-zinc-700"
+                            className="px-1.5 py-0.5 text-xs bg-zinc-200 dark:bg-zinc-800 text-content rounded border border-zinc-300 dark:border-zinc-700"
                             title="僅修改此行 (Single)"
                         >
                             單
@@ -172,7 +171,7 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                                     onRenameSpeaker(speakerNameRaw, newName);
                                 }
                             }}
-                            className="px-1 py-0 text-[10px] bg-zinc-800 text-zinc-300 hover:text-white rounded border border-zinc-700"
+                            className="px-1.5 py-0.5 text-xs bg-zinc-200 dark:bg-zinc-800 text-content rounded border border-zinc-300 dark:border-zinc-700"
                             title="全部取代 (Batch)"
                         >
                             全
@@ -180,7 +179,7 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                     </div>
                 ) : (
                     <span
-                        className="shrink-0 font-bold text-amber-500 mr-2 cursor-pointer hover:bg-amber-500/20 px-1 rounded transition-colors select-none"
+                        className="shrink-0 font-bold text-amber-700 dark:text-amber-400 mr-2 cursor-pointer hover:bg-amber-500/15 px-1 rounded transition-colors select-none"
                         onClick={(e) => { e.stopPropagation(); setIsRenamingSpeaker(true); }}
                         title={`點擊修改 "${speakerNameRaw}" (將同步更新所有相同名稱)`}
                     >
@@ -191,7 +190,7 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
 
             {/* 3. Content Text (Editable) */}
             <span
-                className="flex-1 cursor-text hover:text-white/90 min-w-0 break-words whitespace-pre-wrap"
+                className="flex-1 cursor-text text-content hover:opacity-90 min-w-0 break-words whitespace-pre-wrap leading-relaxed"
                 onClick={() => setIsEditingContent(true)}
                 title="點擊修改此行文字"
             >
@@ -294,10 +293,10 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
         <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
                 className={`max-w-[95%] lg:max-w-[85%] rounded-2xl px-4 py-3 shadow-sm transition-all duration-300 ${msg.role === 'user'
-                    ? 'bg-blue-600/20 border border-blue-500/30 text-blue-100 rounded-br-none'
+                    ? 'bg-blue-500/15 dark:bg-blue-600/20 border border-blue-500/30 text-content rounded-br-none'
                     : msg.role === 'system'
-                        ? 'bg-zinc-800 border border-zinc-600 text-zinc-300 w-full max-w-full text-center italic'
-                        : 'bg-zinc-800/80 border border-zinc-700 text-zinc-200 rounded-bl-none'
+                        ? 'bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-300 w-full max-w-full text-center italic'
+                        : 'bg-surface/90 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-content rounded-bl-none'
                     } ${msg.isPartial ? 'animate-pulse opacity-80' : ''} ${isPlaying ? 'ring-2 ring-green-500/50 bg-green-500/10' : ''}`}
             >
                 {msg.role !== 'system' && (
@@ -305,13 +304,13 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
 
                         {/* Rich Audio Player (Sticky Header) */}
                         {isRichTranscript && (
-                            <div className="sticky top-0 z-40 w-[calc(100%+2rem)] -mx-4 px-4 py-2 bg-zinc-800 border-b border-zinc-700 mb-4 shadow-lg -mt-3 rounded-t-xl">
-                                <div className="flex items-center gap-2 mb-2 text-[10px] text-zinc-400 uppercase tracking-wider justify-between">
-                                    <div className="flex items-center gap-2">
-                                        <svg className="w-3 h-3 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /></svg>
+                            <div className="sticky top-0 z-40 w-[calc(100%+2rem)] -mx-4 px-4 py-2.5 bg-surface/95 dark:bg-zinc-800/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-700 mb-4 shadow-md -mt-3 rounded-t-xl">
+                                <div className="flex items-center gap-2 mb-2 text-xs text-zinc-600 dark:text-zinc-300 justify-between flex-wrap">
+                                    <div className="flex items-center gap-2 font-medium">
+                                        <svg className="w-3.5 h-3.5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /></svg>
                                         原始音檔 (點擊時間戳記可跳轉/停止)
                                     </div>
-                                    <span className="text-[10px] text-zinc-500">
+                                    <span className="text-xs text-zinc-600 dark:text-zinc-400">
                                         提示: 點擊文字/名稱可直接修改
                                     </span>
                                 </div>
@@ -331,7 +330,7 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                         {/* Header Row */}
                         <div className="flex items-center gap-2 group/header flex-wrap">
                             {isEditingHeaderName ? (
-                                <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-600 rounded px-1 py-0.5">
+                                <div className="flex items-center gap-1 bg-surface border border-zinc-300 dark:border-zinc-600 rounded-md px-1.5 py-0.5">
                                     <input
                                         type="text"
                                         value={headerNameInput}
@@ -340,7 +339,6 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                                             if (e.key === 'Enter') {
                                                 if (isImeComposing(e)) return;
                                                 e.preventDefault();
-                                                // Default to Single on Enter if no button clicked
                                                 setIsEditingHeaderName(false);
                                                 const newName = headerNameInput.trim();
                                                 if (newName && newName !== (msg.speaker || '')) {
@@ -351,16 +349,16 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                                             }
                                         }}
                                         autoFocus
-                                        className="bg-transparent border-none text-xs text-white focus:outline-none w-24"
+                                        className="bg-transparent border-none text-xs text-content focus:outline-none w-24"
                                     />
-                                    <div className="flex bg-zinc-800 rounded border border-zinc-700 overflow-hidden shrink-0">
+                                    <div className="flex bg-zinc-200 dark:bg-zinc-800 rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden shrink-0">
                                         <button
                                             onClick={() => {
                                                 setIsEditingHeaderName(false);
                                                 const newName = headerNameInput.trim();
                                                 if (newName) updateMessageSpeaker(msg.id, newName);
                                             }}
-                                            className="px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-700 hover:text-white border-r border-zinc-700 transition-colors"
+                                            className="px-1.5 py-0.5 text-xs text-content hover:bg-zinc-300 dark:hover:bg-zinc-700 border-r border-zinc-300 dark:border-zinc-700 transition-colors"
                                             title="僅修改此則 (Single Edit)"
                                         >
                                             單筆
@@ -372,7 +370,7 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                                                 const newName = headerNameInput.trim();
                                                 if (newName && newName !== currentName) renameSpeaker(currentName, newName);
                                             }}
-                                            className="px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors"
+                                            className="px-1.5 py-0.5 text-xs text-content hover:bg-zinc-300 dark:hover:bg-zinc-700 transition-colors"
                                             title="全部取代 (Batch Rename)"
                                         >
                                             全部
@@ -380,19 +378,20 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                                     </div>
                                 </div>
                             ) : (
-                                <div
+                                <button
+                                    type="button"
                                     onClick={() => setIsEditingHeaderName(true)}
-                                    className={`flex items-center gap-2 cursor-pointer hover:bg-white/5 rounded px-1 -ml-1 transition-colors ${msg.role === 'user' ? 'text-blue-400' : 'text-purple-400'
+                                    className={`flex items-center gap-2 cursor-pointer hover:bg-zinc-200/60 dark:hover:bg-white/5 rounded px-1.5 py-0.5 -ml-1 transition-colors ${msg.role === 'user' ? 'text-blue-700 dark:text-blue-400' : 'text-purple-700 dark:text-purple-400'
                                         }`}
                                     title="修改發言者"
                                 >
                                     <span className="text-xs font-bold uppercase tracking-wider">
                                         {msg.speaker || (msg.role === 'user' ? 'User / Audio' : 'AI')}
                                     </span>
-                                </div>
+                                </button>
                             )}
 
-                            <span className="text-[10px] text-zinc-500 select-none">
+                            <span className="text-xs text-zinc-600 dark:text-zinc-400 select-none">
                                 {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </span>
 
@@ -400,9 +399,9 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                             {msg.audioUrl && !msg.isPartial && !isRichTranscript && (
                                 <button
                                     onClick={togglePlayback}
-                                    className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-all border ${isPlaying
-                                        ? 'bg-green-500/20 text-green-300 border-green-500/50 hover:bg-green-500/30'
-                                        : 'bg-zinc-700/30 text-zinc-400 border-zinc-700 hover:bg-zinc-700 hover:text-zinc-200'
+                                    className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-all border ${isPlaying
+                                        ? 'bg-green-500/20 text-green-700 dark:text-green-300 border-green-500/50 hover:bg-green-500/30'
+                                        : 'bg-zinc-200/70 dark:bg-zinc-700/40 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-300 dark:hover:bg-zinc-700'
                                         }`}
                                 >
                                     {isPlaying ? (
@@ -448,7 +447,7 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                                     <div className="w-48 md:w-64 h-1.5 bg-zinc-700/50 rounded-full overflow-hidden relative">
                                         <div className="absolute top-0 left-0 h-full bg-blue-500 rounded-full w-full animate-pulse opacity-80"></div>
                                     </div>
-                                    <span className="text-[10.5px] text-zinc-500 tracking-wide mt-1">
+                                    <span className="text-xs text-zinc-600 dark:text-zinc-400 tracking-wide mt-1">
                                         音檔上傳、轉錄與分段識別中，處理時間視檔案大小而定，請稍候...
                                     </span>
                                 </div>
@@ -490,11 +489,11 @@ const Transcript: React.FC = () => {
             className="flex-1 overflow-y-auto p-4 pb-56 md:pb-48 space-y-4 relative custom-scrollbar h-full"
         >
             {messages.length === 0 && (
-                <div className="flex flex-col items-center justify-center h-full text-zinc-500 opacity-50">
-                    <svg className="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                <div className="flex flex-col items-center justify-center h-full text-zinc-600 dark:text-zinc-400">
+                    <svg className="w-16 h-16 mb-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.25} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
                     </svg>
-                    <p>開始對話或上傳音檔...</p>
+                    <p className="text-sm font-medium">開始對話或上傳音檔...</p>
                 </div>
             )}
 

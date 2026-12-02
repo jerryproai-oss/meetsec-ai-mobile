@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
   <title>MeetSec-AI 智慧會議秘書</title>
   <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
   <link
@@ -26,6 +27,8 @@
             accent: 'rgb(var(--color-accent) / <alpha-value>)',
             content: 'rgb(var(--color-text) / <alpha-value>)',
             icon: 'rgb(var(--color-icon) / <alpha-value>)',
+            muted: 'rgb(var(--color-muted) / <alpha-value>)',
+            borderc: 'rgb(var(--color-border) / <alpha-value>)',
           }
         }
       }
@@ -33,13 +36,16 @@
   </script>
   <style>
     :root {
-      --color-background: 9 9 11;
-      --color-surface: 24 24 27;
-      --color-primary: 59 130 246;
-      --color-secondary: 168 85 247;
-      --color-accent: 6 182 212;
-      --color-text: 228 228 231;
-      --color-icon: 113 113 122;
+      color-scheme: dark;
+      --color-background: 11 22 34;
+      --color-surface: 19 34 56;
+      --color-primary: 52 211 153;
+      --color-secondary: 244 114 182;
+      --color-accent: 244 114 182;
+      --color-text: 226 232 240;
+      --color-icon: 148 163 184;
+      --color-muted: 161 161 170;
+      --color-border: 63 63 70;
       /* #71717a (Zinc 500) Default */
       --scrollbar-thumb: #71717a;
       --scrollbar-track: rgb(var(--color-surface));
