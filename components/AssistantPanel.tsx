@@ -739,7 +739,7 @@ const AssistantPanel: React.FC = () => {
                                         type="text"
                                         value={analysisInput}
                                         onChange={(e) => setAnalysisInput(e.target.value)}
-                                        placeholder={analysisResult ? "輸入指令 (例: 翻成英文、增加摘要)..." : "輸入指令 (例: 提供會議範本、只關注行銷)..."}
+                                        placeholder={analysisResult ? "輸入調整指令 (例: 只列生管欠料與交期、整理客訴明細)..." : "輸入指令 (例: 僅整理營業急單與出貨日、依事實精簡摘要)..."}
                                         disabled={isAnalyzing}
                                         className="w-full bg-background dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 rounded-xl pl-4 pr-10 py-3 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary transition-all shadow-sm text-content text-sm placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
                                     />

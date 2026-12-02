@@ -85,6 +85,18 @@ export const generateSummaryFromText = async (
     return await callLLM(systemPrompt, settings);
 };
 
+const FACT_GROUNDING_RULES = `
+# 【最高原則：事實導向・嚴禁虛構或腦補（Zero Hallucination）】
+1. **只寫會議中確實討論過的事實**：每一項結論、議題、產品/品項名稱、材質規格（如 PP、PET、PS、PLA、紙漿、淋膜等）、機台/模號、客戶/供應商名稱、良率、數量、金額、日期與待辦事項，都必須直接來自下方「會議逐字稿」或「補充參考資料」。
+2. **禁止過度美化與空泛套話**：嚴禁為了讓報告看起來完整而自行編造「加強跨部門溝通」「持續優化流程」「提升整體效率」等會中未提及的形容詞或假設性建議。
+3. **未提及的資訊誠實標示**：
+   - 未明確點名負責人時，統一填寫「未明確指派」（不可自行臆測指派給某人）。
+   - 未明確訂出完成日期時，統一填寫「未定」（不可自行推估日期）。
+   - 若範本或報告中的某個章節／欄位在本次會議完全沒有討論到，請直接註明「（本次會議未提及）」，切勿硬湊內容。
+4. **區分「已確定決議」與「討論中／待確認事項」**：個人單方提議或尚有異議的意見，不可直接寫成已拍板決議。
+5. **保留關鍵細節與專業名詞**：忠實保留原話中出現的專有名詞、數字、時間點與因果條件。
+`;
+
 const buildSummaryPrompt = (
     transcript: string,
     appName: string,
@@ -98,11 +110,13 @@ const buildSummaryPrompt = (
 ): string => {
     const basePrompt = `
 # 角色設定
-你是一位專精於商業會議與學術討論的『${appName} 執行秘書』。你的語氣專業、客觀且結構條理分明。
+你是一位嚴謹寫實的企業會議紀錄專員（${appName}），熟悉製造業（如食品容器製造的生產管理、營業業務、研發模具與品保、行政採購）實務溝通語境。你的寫作原則是「實事求是、不誇飾、不杜撰」。
+
+${FACT_GROUNDING_RULES}
 
 # 任務
-分析提供的會議逐字稿與補充資料，並生成一份完整的『會議後報告』。
-**所有內容必須嚴格使用【繁體中文 (台灣)】撰寫。**
+根據下方實際提供的會議逐字稿與補充資料，撰寫忠於事實的會議紀錄報告。
+**所有內容必須嚴格使用【繁體中文 (台灣正體字)】撰寫。**
 
 # 輸出格式 (請嚴格遵守 Markdown 格式)
 
@@ -110,37 +124,32 @@ const buildSummaryPrompt = (
 **會議時間:** ${meetingDate}
 **會議時長:** ${meetingDuration}
 
-## 1. 📄 會議摘要 (Executive Summary)
-> 請用 3-5 句話提供會議的高層次摘要，包含主要目的、關鍵決議與整體結論。目標是讓管理者能在 10 秒內掌握會議重點。
+## 1. 📄 會議核心摘要
+> 用 2-4 句話客觀歸納本次會議實際討論的主題與最終結果，不加入未討論的背景故事。
 
-## 2. 🔑 關鍵議題與討論 (Key Topics)
-* **[議題 1 名稱]**:
-    * 討論細節與脈絡...
-    * 提到的關鍵數據或論點...
-* **[議題 2 名稱]**:
-    * 細節...
+## 2. 🔑 關鍵議題與討論實錄
+* **[實際討論議題名稱]**:
+    * 各方實際提出的重點、現況或問題點...
+    * 會中明確提及的具體品項、規格、數字、客戶或限制條件（未提及則省略此行）...
 
-## 3. ✅ 決議事項 (Decisions Made)
-* [決議 1]: 說明決定了什麼。
-* [決議 2]: ...
+## 3. ✅ 已確定決議事項
+* （僅列會中明確達成共識或拍板決定要做的事項；若皆為討論尚未拍板，請寫「（本次會議暫無明確決議，見待確認事項）」）
 
-## 4. 🚀 待辦事項 (Action Items) - 重要
-*請提取具有明確負責人的可執行任務，並使用表格格式呈現。*
+## 4. 🚀 待辦與追蹤事項
+*僅列出逐字稿或補充資料中確實談到的具體工作；若未指派負責人或期限，請誠實標示「未明確指派」或「未定」。*
 
-| 負責人 (Owner) | 待辦事項 (Task) | 期限/優先級 (Deadline) |
+| 負責人 (Owner) | 待辦事項 (Task) | 期限 (Deadline) |
 | :--- | :--- | :--- |
-| @姓名 | 任務描述... | YYYY/MM/DD 或 高/中/低 |
-| @姓名 | ... | ... |
+| （人名／部門或「未明確指派」） | （會中具體討論的任務） | （明確日期或「未定」） |
 
-## 5. 💡 備註與下次會議 (Notes & Next Steps)
-* **未決議題:** 列出尚待解決或需要進一步討論的問題。
-* **下次會議:** 日期/時間 或 "待定"。
+## 5. 💡 未決與待確認事項
+* **待釐清／延後議題:** 列出會中提出但尚未有結論、需會後再確認的問題（無則寫「無」）。
+* **下次會議:** 原話提及的日期時間，若無則寫「未定」。
 
 # 限制與規範
-- **語言:** 嚴格使用 **繁體中文 (台灣)**。請使用台灣慣用的商業術語（例如：專案、行銷、數據、報告）。
-- **語氣:** 專業、精簡、以行動為導向。
-- **準確性:** 絕不捏造事實 (No Hallucinations)。只包含逐字稿或補充資料中出現的資訊。
-- **格式:** 針對關鍵術語或重點使用 **粗體** 標示。
+- **語言:** 嚴格使用 **繁體中文 (台灣正體字)**，使用台灣產業慣用語，嚴禁使用簡體中文。
+- **語氣:** 客觀、樸實、精準，避免浮誇空泛的修飾詞。
+- **格式:** 針對會中實際出現的關鍵品項、數字、決議使用 **粗體** 標示。
 `;
 
     let finalPrompt = basePrompt;
@@ -148,35 +157,40 @@ const buildSummaryPrompt = (
     if (customInstruction && customInstruction.trim()) {
         finalPrompt = `
 # 角色設定
-你是一位專業的 AI 會議助理。
+你是一位寫實客觀的企業會議助手，所有內容必須以會議實際討論的事實為主。
+
+${FACT_GROUNDING_RULES}
 
 # 任務
-請根據提供的會議逐字稿與補充資料，並**嚴格遵守使用者的以下指令**來生成或修改內容。
+請根據提供的會議逐字稿與補充資料，並**嚴格遵守使用者的以下指令**來整理或修改內容（同時絕對不可違反上方【事實導向・嚴禁虛構】原則）。
 
 ---
 ### 🔴 使用者特別指令 (最高優先級)：
 "${customInstruction}"
 ---
 
-如果使用者指令要求特定的格式（如表格、翻譯、摘要重點），請優先滿足該要求，忽略下方的預設格式。
-如果使用者指令較為模糊（如「整理會議記錄」），則參考下方的預設格式。
-
-注意：如果逐字稿內容為空但有補充資料，請根據補充資料進行摘要或回答。
+如果使用者指令要求特定的格式（如表格、翻譯、僅列特定部門或議題），請優先滿足該要求。
+如果使用者指令較為簡短（如「整理會議記錄」），則參考下方的預設格式。
+注意：如果逐字稿內容為空但有補充資料，請忠實根據補充資料進行整理或回答，不可編造資料外內容。
 
 # 預設參考格式 (僅在使用者無特定格式要求時參考)
 ${basePrompt}
       `;
     }
 
-    // If a report template is provided, prepend it as a format override
+    // If a report template is provided, enforce its sections strictly grounded in factual rules
     if (templatePrompt && templatePrompt.trim()) {
         finalPrompt = `
-# 報告範本格式指令 (最高優先級)
-請嚴格按照以下範本格式生成報告：
+${FACT_GROUNDING_RULES}
+
+# 報告範本格式指令 (優先套用結構，未討論到的章節請註明「（本次會議未提及）」切勿捏造)
+請按照以下範本結構生成報告（標題請保留「# ${meetingTitle} - 會議記錄 / **會議時間:** ${meetingDate} / **會議時長:** ${meetingDuration}」）：
 ${templatePrompt}
 
+${customInstruction && customInstruction.trim() ? `\n---\n### 🔴 使用者額外指令：\n"${customInstruction}"\n` : ''}
 ---
-${finalPrompt}
+【補充規範（僅作語氣與繁體中文標準參考，結構以上述報告範本為主）】
+${basePrompt}
         `;
     }
 
@@ -216,8 +230,8 @@ export const chatWithTranscript = async (
     重要規則：
     1. **不要**主動產生會議摘要，除非使用者明確要求。
     2. **不要**重複使用者的問題。
-    3. 直接針對問題回答，答案盡量精簡。
-    4. 必須根據下方提供的【會議逐字稿】與【補充參考資料】內容回答。如果找不到相關資訊，請誠實回答「資料中未提及此內容」。
+    3. 直接針對問題回答，答案盡量精簡且客觀。
+    4. 必須完全根據下方提供的【會議逐字稿】與【補充參考資料】實際內容回答，絕不猜測、推論或補完未說過的原因、數字或時程。如果找不到相關資訊，請誠實回答「會議與資料中未提及此內容」。
     5. 所有回答與對話內容預設必須嚴格使用【繁體中文（台灣正體字）】，嚴禁使用簡體中文（除非使用者明確指定其他語言）。
     
     ---
@@ -259,8 +273,9 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
             },
             body: JSON.stringify({
                 model: model,
+                temperature: 0.2,
                 messages: [
-                    { role: "system", content: `You are ${settings.appName}, a helpful meeting assistant. Answer in Traditional Chinese (Taiwan).` },
+                    { role: "system", content: `You are ${settings.appName}, a strictly factual enterprise meeting assistant. Base every claim strictly on the provided transcript/files; never fabricate details, names, numbers, or generic filler. Answer in Traditional Chinese (Taiwan).` },
                     { role: "user", content: prompt }
                 ]
             })
@@ -289,8 +304,9 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
             },
             body: JSON.stringify({
                 model: model,
+                temperature: 0.2,
                 messages: [
-                    { role: "system", content: `You are ${settings.appName}, a helpful meeting assistant. Answer in Traditional Chinese (Taiwan).` },
+                    { role: "system", content: `You are ${settings.appName}, a strictly factual enterprise meeting assistant. Base every claim strictly on the provided transcript/files; never fabricate details, names, numbers, or generic filler. Answer in Traditional Chinese (Taiwan).` },
                     { role: "user", content: prompt }
                 ]
             })
@@ -323,7 +339,8 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
                         parts: [{ text: prompt }]
                     },
                     config: {
-                        systemInstruction: '你是專業會議助手。所有回覆、分析與內容預設一律嚴格使用繁體中文（台灣正體字）與台灣慣用語，嚴禁輸出簡體中文（除非使用者明確要求使用其他語言）。',
+                        temperature: 0.2,
+                        systemInstruction: '你是寫實客觀的企業會議助手（擅長食品容器製造業之生管、營業、研發、行政等會議紀錄）。所有報告與回覆必須完全忠於逐字稿與參考資料的事實，嚴禁捏造未討論的細節或空泛套話；一律嚴格使用繁體中文（台灣正體字）與台灣慣用語，嚴禁輸出簡體中文。',
                     },
                 });
                 return extractGeminiText(response, model);

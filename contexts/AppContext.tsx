@@ -1,5 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { AppSettings, MeetingSession, KnowledgeProfile, ProfileDocument, ThemePreset, PresetCommand, ReportTemplate } from '../types';
+import { AppSettings, MeetingSession, KnowledgeProfile, ProfileDocument, ThemePreset } from '../types';
+import {
+  DEFAULT_PRESET_COMMANDS,
+  DEFAULT_REPORT_TEMPLATES,
+  mergeDefaultPresetCommands,
+  mergeDefaultReportTemplates,
+} from '../utils/meetingTemplates';
 
 export type SidebarTab = 'home' | 'profiles' | 'settings';
 
@@ -75,20 +81,6 @@ export const THEME_PRESETS: Record<ThemePreset, { name: string, colors: AppSetti
   }
 };
 
-const defaultPresets: PresetCommand[] = [
-  { id: '1', name: '📝 標準會議記錄', prompt: '請整理一份標準的會議記錄，包含摘要、重點討論、決議事項與待辦清單。' },
-  { id: '2', name: '✅ 僅提取待辦', prompt: '請忽略其他細節，只列出本次會議的所有「待辦事項 (Action Items)」，並標註負責人與期限。' },
-  { id: '3', name: '🇬🇧 翻譯成英文', prompt: '請將整份會議記錄翻譯成專業的商務英文 (English)。' },
-  { id: '4', name: '📊 提取關鍵數據', prompt: '請找出會議中提到的所有關鍵數據、金額、日期與 KPI 指標，並以列表呈現。' },
-  { id: '5', name: '🗣️ 發言者觀點分析', prompt: '請分析每位發言者的主要立場與觀點差異。' },
-];
-
-const defaultReportTemplates: ReportTemplate[] = [
-  { id: 'rt1', name: '📝 標準會議記錄', prompt: '請整理一份標準的會議記錄，格式包含：\n1. 會議摘要（200字以內）\n2. 重點討論事項\n3. 決議事項\n4. 待辦清單（含負責人與期限）', isDefault: true },
-  { id: 'rt2', name: '📊 簡報摘要', prompt: '請將內容整理成簡潔的簡報摘要格式：\n- 每頁一個核心重點\n- 使用條列式重點（Bullet Points）\n- 搭配關鍵數據與結論\n- 最後附上「下一步行動」建議', isDefault: true },
-  { id: 'rt3', name: '🔬 技術評審報告', prompt: '請以技術評審的角度整理報告：\n1. 技術方案概述\n2. 風險評估與潛在問題\n3. 效能 / 安全性分析\n4. 改善建議\n5. 結論與建議決策', isDefault: true },
-];
-
 const defaultSettings: AppSettings = {
   appName: 'MeetSec-AI',
   userName: 'User',
@@ -109,9 +101,9 @@ const defaultSettings: AppSettings = {
 
   aiInteractionMode: 'passive',
 
-  presetCommands: defaultPresets,
+  presetCommands: DEFAULT_PRESET_COMMANDS,
 
-  reportTemplates: defaultReportTemplates,
+  reportTemplates: DEFAULT_REPORT_TEMPLATES,
   activeTemplateId: 'rt1',
 
   uiFontSize: 'md',
@@ -158,7 +150,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!merged.assistantWidth) merged.assistantWidth = 384;
       if (merged.autoDimDelay === undefined) merged.autoDimDelay = 10;
       if (!merged.recordingLanguage) merged.recordingLanguage = 'zh-TW';
-      if (!merged.presetCommands) merged.presetCommands = defaultPresets; // Init presets if missing
+      merged.presetCommands = mergeDefaultPresetCommands(merged.presetCommands);
+      merged.reportTemplates = mergeDefaultReportTemplates(merged.reportTemplates);
+      if (!merged.activeTemplateId || !merged.reportTemplates.some((t) => t.id === merged.activeTemplateId)) {
+        merged.activeTemplateId = 'rt1';
+      }
 
       // Auto-migrate deprecated or invalid models to current active models
       const validAnalysisModels = [
