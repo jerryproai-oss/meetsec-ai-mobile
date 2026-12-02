@@ -246,7 +246,7 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
     if (settings.provider === 'openrouter') {
         if (!settings.apiKeys.openrouter) throw new Error("請先在設定中輸入 OpenRouter API Key。");
 
-        const model = settings.openrouterModel || 'google/gemini-2.5-flash:free';
+        const model = settings.openrouterModel || 'google/gemini-3.8-flash';
 
         const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
@@ -341,17 +341,16 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
             return null; // All keys exhausted for this model
         };
 
-        // 1. Try Primary Model (user setting or default 2.0-flash)
-        const primaryModel = settings.geminiAnalysisModel || 'gemini-2.5-flash';
+        // 1. Try Primary Model (user setting or default 3.8-flash)
+        const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
         let result = await tryKeysForModel(primaryModel);
         if (result) return result;
 
-        // 2. Fallback to gemini-2.5-flash-lite if primary wasn't it
-        if (primaryModel !== 'gemini-2.5-flash-lite') {
-            console.warn(`[Gemini] All keys failed on ${primaryModel}. Falling back to gemini-2.5-flash-lite...`);
-            result = await tryKeysForModel('gemini-2.5-flash-lite');
-            if (result) return result;
-        }
+        // 2. Fallback to gemini-3.5-flash-lite (or gemini-3.8-flash if primary was lite)
+        const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+        console.warn(`[Gemini] All keys failed on ${primaryModel}. Falling back to ${fallbackModel}...`);
+        result = await tryKeysForModel(fallbackModel);
+        if (result) return result;
 
         throw new Error("Gemini 配額不足 (所有 Key 皆已耗盡)。請稍後再試。");
     }

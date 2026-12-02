@@ -156,7 +156,7 @@ const ChatView: React.FC = () => {
             };
 
             const sessionPromise = ai.live.connect({
-                model: settings.geminiLiveModel || 'gemini-3.1-flash-live-preview',
+                model: settings.geminiLiveModel || 'gemini-3.8-live',
                 config: config,
                 callbacks: {
                     onopen: async () => {
@@ -454,7 +454,7 @@ const ChatView: React.FC = () => {
                 try {
                     const ai = new GoogleGenAI({ apiKey: key });
                     const response = await ai.models.generateContent({
-                        model: settings.geminiAnalysisModel || 'gemini-2.5-flash',
+                        model: settings.geminiAnalysisModel || 'gemini-3.8-flash',
                         contents: [
                             { role: 'user', parts: [{ text: SYSTEM_PROMPT }] },
                             { role: 'model', parts: [{ text: '好的，我是小家人 💜 隨時都在你身邊～有什麼想聊的嗎？' }] },

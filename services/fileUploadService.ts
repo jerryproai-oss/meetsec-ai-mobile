@@ -169,8 +169,8 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
   // Rotation Logic
   let lastError = null;
 
-  // Try Primary Model (gemini-2.5-flash) with all keys
-  const primaryModel = settings.geminiTranscriptionModel || 'gemini-2.5-flash';
+  // Try Primary Model (gemini-3.8-flash) with all keys
+  const primaryModel = settings.geminiTranscriptionModel || 'gemini-3.8-flash';
 
   for (const key of keys) {
     try {
@@ -189,18 +189,16 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
   }
 
   // If we are here, all keys failed on Primary Model.
-  // Fallback: Try Stable Model (gemini-2.5-flash) with all keys
-  // Only if the primary wasn't already 2.5-flash
-  if (primaryModel !== 'gemini-2.5-flash') {
-    console.warn("All keys failed on primary model. Attempting fallback to gemini-2.5-flash...");
+  // Fallback to secondary stable model with separate quota pool
+  const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+  console.warn(`All keys failed on ${primaryModel}. Attempting fallback to ${fallbackModel}...`);
 
-    for (const key of keys) {
-      try {
-        return await executeTranscribe(key, 'gemini-2.5-flash');
-      } catch (err: any) {
-        lastError = err;
-        if (err.message === 'QUOTA_EXCEEDED') continue;
-      }
+  for (const key of keys) {
+    try {
+      return await executeTranscribe(key, fallbackModel);
+    } catch (err: any) {
+      lastError = err;
+      if (err.message === 'QUOTA_EXCEEDED') continue;
     }
   }
 

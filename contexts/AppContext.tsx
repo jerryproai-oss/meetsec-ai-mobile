@@ -94,10 +94,10 @@ const defaultSettings: AppSettings = {
   userName: 'User',
   provider: 'gemini',
   apiKeys: { gemini: '', openrouter: '' },
-  geminiTranscriptionModel: 'gemini-2.5-flash',
-  geminiAnalysisModel: 'gemini-2.5-flash',
-  geminiLiveModel: 'gemini-3.1-flash-live-preview',
-  openrouterModel: 'google/gemini-2.5-flash:free',
+  geminiTranscriptionModel: 'gemini-3.8-flash',
+  geminiAnalysisModel: 'gemini-3.8-flash',
+  geminiLiveModel: 'gemini-3.8-live',
+  openrouterModel: 'google/gemini-3.8-flash',
   customBaseUrl: 'http://localhost:11434/v1',
   customApiKey: '',
   customModelId: 'llama3',
@@ -157,28 +157,42 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!merged.assistantWidth) merged.assistantWidth = 384;
       if (!merged.presetCommands) merged.presetCommands = defaultPresets; // Init presets if missing
 
-    // Auto-fix deprecated models (remove anything below 2.5)
-      if (
-        merged.geminiTranscriptionModel.includes('gemini-1.5') || 
-        merged.geminiTranscriptionModel.includes('gemini-2.0') ||
-        merged.geminiTranscriptionModel === 'gemini-2.5-flash-preview-04-17'
-      ) {
-        merged.geminiTranscriptionModel = 'gemini-2.5-flash';
+      // Auto-migrate deprecated or invalid models to current active models
+      const validAnalysisModels = [
+        'gemini-4-carbon',
+        'gemini-4-neon',
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ];
+      if (!merged.geminiTranscriptionModel || !validAnalysisModels.includes(merged.geminiTranscriptionModel)) {
+        const isLite = merged.geminiTranscriptionModel?.includes('lite');
+        merged.geminiTranscriptionModel = isLite ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
       }
-      if (merged.geminiAnalysisModel.includes('gemini-1.5') ||
-        merged.geminiAnalysisModel.includes('gemini-2.0') ||
-        merged.geminiAnalysisModel === 'gemini-2.5-flash-preview-04-17' ||
-        merged.geminiAnalysisModel === 'gemini-2.5-pro-preview-03-25') {
-        merged.geminiAnalysisModel = 'gemini-2.5-flash';
+      if (!merged.geminiAnalysisModel || !validAnalysisModels.includes(merged.geminiAnalysisModel)) {
+        const isLite = merged.geminiAnalysisModel?.includes('lite');
+        merged.geminiAnalysisModel = isLite ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
       }
+
       // Live models - whitelist only current valid Live API models (deprecated ones auto-migrate to default)
       const validLiveModels = [
-        'gemini-3.1-flash-live-preview',
-        'gemini-live-2.5-flash-native-audio',
+        'gemini-3.8-live',
+        'gemini-3.8-live-extended-thinking',
       ];
       if (!merged.geminiLiveModel || !validLiveModels.includes(merged.geminiLiveModel)) {
         console.warn(`[AppContext] Deprecated or invalid Live model "${merged.geminiLiveModel}", upgrading to default.`);
-        merged.geminiLiveModel = 'gemini-3.1-flash-live-preview';
+        merged.geminiLiveModel = 'gemini-3.8-live';
+      }
+
+      // Migrate retired OpenRouter quick-select defaults
+      const retiredOpenRouterMap: Record<string, string> = {
+        'google/gemini-2.5-flash:free': 'google/gemini-3.8-flash',
+        'google/gemini-2.5-pro': 'google/gemini-4-hydrogen',
+        'meta-llama/llama-3-8b-instruct:free': 'google/gemma-4-31b-it:free',
+        'anthropic/claude-3.5-sonnet': 'anthropic/claude-sonnet-4.6',
+      };
+      if (merged.openrouterModel && retiredOpenRouterMap[merged.openrouterModel]) {
+        merged.openrouterModel = retiredOpenRouterMap[merged.openrouterModel];
       }
       return merged;
     } catch (e) { return defaultSettings; }

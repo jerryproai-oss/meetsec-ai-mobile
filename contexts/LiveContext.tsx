@@ -172,7 +172,7 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     await serviceRef.current?.connect({
       apiKey: settings.apiKeys.gemini,
       appName: settings.appName,
-      model: settings.geminiLiveModel || 'gemini-3.1-flash-live-preview',
+      model: settings.geminiLiveModel || 'gemini-3.8-live',
       voiceName: settings.voiceName,
       systemInstruction: `你是 ${settings.appName} 專業會議助手。`,
       previousContext: aggregatedContext,

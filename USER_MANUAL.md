@@ -1,7 +1,7 @@
 # MeetSec-AI 智慧會議秘書 — 完整操作說明書 v2.3
 
 > **最後更新**：2026 年 4 月  
-> **線上版**：[https://meet-sec-ai-mobile.vercel.app/](https://meet-sec-ai-mobile.vercel.app/)  
+> **線上版**：[https://meetsec-ai-mobile.vercel.app/](https://meetsec-ai-mobile.vercel.app/)  
 > **原始碼**：[https://github.com/jerryproai-oss/meetsec-ai-mobile](https://github.com/jerryproai-oss/meetsec-ai-mobile)
 
 ---
@@ -59,7 +59,7 @@
 
 ### 步驟 1：開啟應用程式
 
-用瀏覽器前往 **[https://meet-sec-ai-mobile.vercel.app/](https://meet-sec-ai-mobile.vercel.app/)**
+用瀏覽器前往 **[https://meetsec-ai-mobile.vercel.app/](https://meetsec-ai-mobile.vercel.app/)**
 
 > 💡 建議使用 Chrome 或 Edge 瀏覽器，效果最佳。
 
@@ -643,7 +643,7 @@
 | 項目 | 說明 |
 |------|------|
 | **完全免費嗎？** | 註冊免費，部分模型免費，進階模型需餘額 |
-| **支援哪些模型？** | GPT-4o、GPT-4o-mini、Claude 3.5 Sonnet、Llama 3、Mistral 等數十種 |
+| **支援哪些模型？** | Gemini 4 / 3.8、GPT-5.4、Claude 4.6/4.8、DeepSeek V4.1、Gemma 4 等數十種 |
 | **計費方式** | 依使用的 Token 數量計費，每個模型價格不同 |
 | **餘額用完會怎樣？** | API 會回傳錯誤，切換回免費模型或 Gemini 即可 |
 | **可以同時用 Gemini 嗎？** | ✅ 當然！語音功能用 Gemini，分析功能用 OpenRouter，互不影響 |
@@ -652,11 +652,12 @@
 
 | 模型 | 用途 | 費用 | 推薦程度 |
 |------|------|------|----------|
-| `google/gemini-2.5-flash` | 快速分析，性價比高 | 極低 | ⭐⭐⭐⭐⭐ |
-| `openai/gpt-4o-mini` | 平衡品質與速度 | 低 | ⭐⭐⭐⭐ |
-| `openai/gpt-4o` | 最高品質分析 | 中 | ⭐⭐⭐⭐ |
-| `anthropic/claude-3.5-sonnet` | 長文分析強項 | 中 | ⭐⭐⭐⭐ |
-| `meta-llama/llama-3-8b-instruct:free` | 免費使用 | 免費 | ⭐⭐⭐ |
+| `google/gemini-3.8-flash` | 快速分析，性價比高 | 極低 | ⭐⭐⭐⭐⭐ |
+| `google/gemini-4-hydrogen` | 最新 Gemini 4 主力分析 | 低 | ⭐⭐⭐⭐⭐ |
+| `openai/gpt-5.4-mini` | 平衡品質與速度 | 低 | ⭐⭐⭐⭐ |
+| `openai/gpt-5.4` | 最高品質分析 | 中 | ⭐⭐⭐⭐ |
+| `anthropic/claude-sonnet-4.6` | 長文分析強項 | 中 | ⭐⭐⭐⭐ |
+| `google/gemma-4-31b-it:free` | 免費使用 | 免費 | ⭐⭐⭐⭐ |
 
 ---
 
@@ -709,10 +710,12 @@
 
 ### 免費額度參考
 
-| 模型 | 免費額度（約略） |
+| 模型 | 免費額度與定位 |
 |------|------------------|
-| Gemini 2.5 Flash | 每分鐘 15 次請求 |
-| Gemini 2.5 Pro | 每日限額較低 |
+| Gemini 4 Hydrogen | 最新日常主力（支援免費額度） |
+| Gemini 3.8 Flash | 高速穩定主力（支援免費額度） |
+| Gemini 3.5 Flash Lite | 極速省量備援（支援免費額度） |
+| Gemini 3.8 Live | 即時語音對話（Live API 主力） |
 
 > 💡 **建議**：日常使用 2-3 把 Key 輪替，基本上可以滿足一般會議需求。
 
@@ -722,7 +725,7 @@
 
 ### 首次使用
 
-1. 用手機 Chrome / Safari 開啟 [https://meet-sec-ai-mobile.vercel.app/](https://meet-sec-ai-mobile.vercel.app/)
+1. 用手機 Chrome / Safari 開啟 [https://meetsec-ai-mobile.vercel.app/](https://meetsec-ai-mobile.vercel.app/)
 2. 瀏覽器會提示**允許麥克風存取**，請點擊「允許」。
 3. 建議加入書籤或「加到主畫面」方便快速開啟。
 

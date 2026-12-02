@@ -663,6 +663,17 @@ const Sidebar: React.FC = () => {
                                                         onChange={(val) => updateSettings({ apiKeys: { ...settings.apiKeys, gemini: val } })}
                                                         placeholder="AI Studio Key (Required for Recording)"
                                                     />
+                                                    <div className="pt-2 space-y-1">
+                                                        <span className="text-[0.8em] text-zinc-500 block">即時語音模型 (Live API)</span>
+                                                        <select
+                                                            value={settings.geminiLiveModel}
+                                                            onChange={(e) => updateSettings({ geminiLiveModel: e.target.value })}
+                                                            className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 text-[0.95em] focus:border-primary outline-none"
+                                                        >
+                                                            <option value="gemini-3.8-live">Gemini 3.8 Live ⚡ 即時語音（推薦）</option>
+                                                            <option value="gemini-3.8-live-extended-thinking">Gemini 3.8 Live 🧠 深度推理</option>
+                                                        </select>
+                                                    </div>
                                                     <div className="pt-2">
                                                         <button
                                                             onClick={async () => {
@@ -672,7 +683,8 @@ const Sidebar: React.FC = () => {
                                                                 }
                                                                 setIsTesting(true);
                                                                 setTestResult(null);
-                                                                const result = await testGeminiConnection(settings.apiKeys.gemini, 'gemini-2.5-flash');
+                                                                const firstKey = settings.apiKeys.gemini.split(/[,;\n]+/)[0].trim();
+                                                                const result = await testGeminiConnection(firstKey, 'gemini-3.8-flash');
                                                                 setTestResult(result);
                                                                 setIsTesting(false);
                                                             }}
@@ -792,12 +804,22 @@ const Sidebar: React.FC = () => {
                                                                 value={settings.openrouterModel}
                                                             >
                                                                 <option value="" disabled>-- 快速選擇模型 --</option>
-                                                                <option value="google/gemini-2.5-flash:free">Google Gemini 2.5 Flash (Free)</option>
-                                                                <option value="google/gemini-2.5-pro">Google Gemini 2.5 Pro</option>
-                                                                <option value="meta-llama/llama-3-8b-instruct:free">Meta Llama 3 8B (Free)</option>
-                                                                <option value="openai/gpt-4o">OpenAI GPT-4o</option>
-                                                                <option value="anthropic/claude-3.5-sonnet">Claude 3.5 Sonnet</option>
-                                                                <option value="deepseek/deepseek-chat">DeepSeek Chat</option>
+                                                                <optgroup label="Google Gemini / Gemma">
+                                                                    <option value="google/gemini-4-carbon">Google Gemini 4 Carbon</option>
+                                                                    <option value="google/gemini-4-neon">Google Gemini 4 Neon</option>
+                                                                    <option value="google/gemini-4-hydrogen">Google Gemini 4 Hydrogen</option>
+                                                                    <option value="google/gemini-3.8-flash">Google Gemini 3.8 Flash</option>
+                                                                    <option value="google/gemini-3.5-flash-lite">Google Gemini 3.5 Flash Lite</option>
+                                                                    <option value="google/gemma-4-31b-it:free">Google Gemma 4 31B (Free)</option>
+                                                                </optgroup>
+                                                                <optgroup label="OpenAI / Anthropic / DeepSeek">
+                                                                    <option value="openai/gpt-5.4">OpenAI GPT-5.4</option>
+                                                                    <option value="openai/gpt-5.4-mini">OpenAI GPT-5.4 Mini</option>
+                                                                    <option value="anthropic/claude-sonnet-4.6">Claude Sonnet 4.6</option>
+                                                                    <option value="anthropic/claude-opus-4.8">Claude Opus 4.8</option>
+                                                                    <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash</option>
+                                                                    <option value="deepseek/deepseek-v3.2">DeepSeek V3.2</option>
+                                                                </optgroup>
                                                             </select>
 
                                                             <span className="text-[0.7em] text-zinc-500 block mb-1">或是手動輸入 Model ID:</span>
@@ -806,7 +828,7 @@ const Sidebar: React.FC = () => {
                                                                 value={settings.openrouterModel || ''}
                                                                 onChange={(e) => updateSettings({ openrouterModel: e.target.value })}
                                                                 className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 text-[0.95em] focus:border-primary outline-none placeholder-zinc-600"
-                                                                placeholder="例如: google/gemini-2.5-flash:free"
+                                                                placeholder="例如: google/gemini-3.8-flash"
                                                             />
                                                             <p className="text-[0.7em] text-zinc-500 mt-1">
                                                                 * 支援 OpenRouter 所有模型 ID。上方選單僅列出常用項目。
@@ -822,7 +844,7 @@ const Sidebar: React.FC = () => {
                                                                     }
                                                                     setIsTesting(true);
                                                                     setTestResult(null);
-                                                                    const result = await testOpenRouterConnection(settings.apiKeys.openrouter, settings.openrouterModel || 'google/gemini-2.5-flash:free');
+                                                                    const result = await testOpenRouterConnection(settings.apiKeys.openrouter, settings.openrouterModel || 'google/gemini-3.8-flash');
                                                                     setTestResult(result);
                                                                     setIsTesting(false);
                                                                 }}
@@ -854,15 +876,14 @@ const Sidebar: React.FC = () => {
                                                                 onChange={(e) => updateSettings({ geminiAnalysisModel: e.target.value })}
                                                                 className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 text-[0.95em] focus:border-primary outline-none"
                                                             >
-                                                                <optgroup label="Gemini 3.x 系列（最新）">
-                                                                    <option value="gemini-3.1-pro">Gemini 3.1 Pro ⭐ 最強推理</option>
-                                                                    <option value="gemini-3-flash">Gemini 3 Flash 🚀 快速均衡</option>
-                                                                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite ⚡ 極速省量</option>
+                                                                <optgroup label="Gemini 4 系列（最新）">
+                                                                    <option value="gemini-4-carbon">Gemini 4 Carbon ⭐ 旗艦深度推理</option>
+                                                                    <option value="gemini-4-neon">Gemini 4 Neon 🔥 高效均衡推理</option>
+                                                                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen 🚀 日常主力（免費額度）</option>
                                                                 </optgroup>
-                                                                <optgroup label="Gemini 2.5 系列（穩定）">
-                                                                    <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
-                                                                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                                                                    <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash Lite</option>
+                                                                <optgroup label="Gemini 3 系列（穩定）">
+                                                                    <option value="gemini-3.8-flash">Gemini 3.8 Flash ⚡ 高速主力（免費額度）</option>
+                                                                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite 💨 極速省量（免費額度）</option>
                                                                 </optgroup>
                                                             </select>
                                                         </div>
@@ -876,8 +897,8 @@ const Sidebar: React.FC = () => {
                                                                     }
                                                                     setIsTesting(true);
                                                                     setTestResult(null);
-                                                                    const firstKey = settings.apiKeys.gemini.split(',')[0].trim();
-                                                                    const result = await testGeminiConnection(firstKey, settings.geminiAnalysisModel || 'gemini-2.5-flash');
+                                                                    const firstKey = settings.apiKeys.gemini.split(/[,;\n]+/)[0].trim();
+                                                                    const result = await testGeminiConnection(firstKey, settings.geminiAnalysisModel || 'gemini-3.8-flash');
                                                                     setTestResult(result);
                                                                     setIsTesting(false);
                                                                 }}

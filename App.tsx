@@ -13,9 +13,9 @@ import AssistantPanel from './components/AssistantPanel';
 
 const getModelDisplayName = (modelId: string): string => {
   const map: Record<string, string> = {
-    'gemini-3.1-flash-live-preview': '3.1 Flash Live',
-    'gemini-live-2.5-flash-native-audio': '2.5 Flash Native Audio',
-    'gemini-2.5-flash-native-audio-preview-12-2025': '2.5 Flash Audio (舊版)',
+    'gemini-3.8-live': '3.8 Live',
+    'gemini-3.8-live-extended-thinking': '3.8 Live (深度推理)',
+    'gemini-3.1-flash-live-preview': '3.1 Flash Live (舊版)',
   };
   return map[modelId] || modelId.toUpperCase().replace('GEMINI-', '').replace('-PREVIEW', '');
 };
