@@ -461,7 +461,7 @@ const TranslatorView: React.FC = () => {
     const translateText = useCallback(async (text: string) => {
         if (!text.trim() || isTranslating) return;
 
-        const keys = settings.apiKeys.gemini?.split(',').map(k => k.trim()).filter(Boolean) || [];
+        const keys = parseApiKeys(settings.apiKeys.gemini);
         if (keys.length === 0) {
             setError('請先在系統設定中填入 Gemini API Key。');
             return;
@@ -477,24 +477,32 @@ const TranslatorView: React.FC = () => {
 
         const prompt = `You are a professional translator.\n\n## CRITICAL RULE:\nYou MUST translate into ${tgtName} (${tgtHint}).\nDo NOT translate into English or any other language.\nThe output MUST be written entirely in ${tgtName}.\n\n## Task:\nTranslate the following text from ${srcName} into ${tgtName}.\n\n## Rules:\n- Output ONLY the translated text in ${tgtName}, nothing else.\n- Do NOT add any explanations, notes, or annotations.\n- Maintain the original tone and formality.\n\n## Text to translate:\n${text}`;
 
+        const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
+        const fallbackModel = primaryModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+        const modelsToTry = [primaryModel, fallbackModel];
+
         let translated = '';
         let success = false;
 
-        for (const key of keys) {
-            try {
-                const ai = new GoogleGenAI({ apiKey: key });
-                const response = await ai.models.generateContent({
-                    model: settings.geminiAnalysisModel || 'gemini-3.8-flash',
-                    contents: prompt,
-                });
-                translated = response.text?.trim() || '翻譯失敗';
-                success = true;
-                break;
-            } catch (err: any) {
-                if (err.message?.includes('429') || err.message?.includes('quota')) continue;
-                translated = `錯誤: ${err.message}`;
-                break;
+        for (const modelName of modelsToTry) {
+            for (const key of keys) {
+                try {
+                    const ai = new GoogleGenAI({ apiKey: key });
+                    const response = await ai.models.generateContent({
+                        model: modelName,
+                        contents: prompt,
+                    });
+                    translated = response.text?.trim() || '翻譯失敗';
+                    success = true;
+                    break;
+                } catch (err: any) {
+                    const msg = err?.message || '';
+                    if (msg.includes('429') || msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) continue;
+                    translated = `錯誤: ${msg}`;
+                    break;
+                }
             }
+            if (success || translated) break;
         }
 
         if (!success && !translated) {
