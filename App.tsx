@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { LiveProvider } from './contexts/LiveContext';
-import { useLive } from './hooks/useLive';
-import { ConnectionState } from './types';
 import Transcript from './components/Transcript';
 import Controls from './components/Controls';
 
@@ -12,7 +10,6 @@ import TranslatorView from './components/TranslatorView';
 import ChatView from './components/ChatView';
 import Sidebar from './components/Sidebar';
 import AssistantPanel from './components/AssistantPanel';
-import RecordingDimOverlay from './components/RecordingDimOverlay';
 
 const getModelDisplayName = (modelId: string): string => {
   const map: Record<string, string> = {
@@ -26,16 +23,6 @@ const getModelDisplayName = (modelId: string): string => {
 
 const AppLayout: React.FC = () => {
   const { isSidebarOpen, setSidebarOpen, settings, viewMode } = useApp();
-  const { connectionState, sessionDuration } = useLive();
-
-  const formatSessionTime = (seconds: number) => {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
-    return h > 0
-      ? `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-      : `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
 
   // Mobile Tab State: 'transcript' (default) or 'assistant'
   // using boolean: false = transcript, true = assistant
@@ -170,14 +157,6 @@ const AppLayout: React.FC = () => {
           </div>
         </nav>
       )}
-
-      {/* Low-power auto-dim overlay during active Meeting recording */}
-      <RecordingDimOverlay
-        isActive={viewMode === 'meeting' && connectionState === ConnectionState.CONNECTED}
-        delaySeconds={settings.autoDimDelay ?? 10}
-        durationText={formatSessionTime(sessionDuration)}
-        statusLabel="會議即時錄音中"
-      />
     </div>
   );
 };

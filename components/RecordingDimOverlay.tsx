@@ -47,7 +47,7 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
         }
     }, [manualDimSignal, isActive]);
 
-    // Auto-dim inactivity timer while recording is active
+    // Auto-dim inactivity timer while recording is active (restricted to mobile/tablet touch viewports so desktop workflows are never interrupted)
     useEffect(() => {
         if (!isActive) {
             clearTimer();
@@ -55,7 +55,11 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
             return;
         }
 
-        if (isDimmed || delaySeconds <= 0) {
+        const isMobileOrTouch =
+            window.innerWidth < 1024 ||
+            window.matchMedia?.('(pointer: coarse)')?.matches === true;
+
+        if (isDimmed || delaySeconds <= 0 || !isMobileOrTouch) {
             clearTimer();
             return;
         }
@@ -75,11 +79,13 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
 
         window.addEventListener('pointerdown', handleUserActivity, { passive: true });
         window.addEventListener('keydown', handleUserActivity, { passive: true });
+        window.addEventListener('input', handleUserActivity, { passive: true });
 
         return () => {
             clearTimer();
             window.removeEventListener('pointerdown', handleUserActivity);
             window.removeEventListener('keydown', handleUserActivity);
+            window.removeEventListener('input', handleUserActivity);
         };
     }, [isActive, isDimmed, delaySeconds]);
 

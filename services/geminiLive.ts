@@ -433,12 +433,16 @@ export class GeminiLiveService {
 
     if (message.serverContent?.outputTranscription) {
       const text = message.serverContent.outputTranscription.text;
-      this.currentOutputTranscription += text;
-      options.onTranscript(this.currentOutputTranscription, 'model', true);
+      if (typeof text === 'string' && text.length > 0) {
+        this.currentOutputTranscription += text;
+        options.onTranscript(this.currentOutputTranscription, 'model', true);
+      }
     } else if (message.serverContent?.inputTranscription) {
       const text = message.serverContent.inputTranscription.text;
-      this.currentInputTranscription += text;
-      options.onTranscript(this.currentInputTranscription, 'user', true);
+      if (typeof text === 'string' && text.length > 0) {
+        this.currentInputTranscription += text;
+        options.onTranscript(this.currentInputTranscription, 'user', true);
+      }
     }
 
     if (message.serverContent?.turnComplete) {
@@ -462,7 +466,7 @@ export class GeminiLiveService {
       this.currentOutputTranscription = '';
     }
 
-    const base64Audio = message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
+    const base64Audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
     if (base64Audio) {
       options.onAudioData(0.5);
       this.nextStartTime = Math.max(this.nextStartTime, this.audioContext.currentTime);

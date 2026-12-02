@@ -672,7 +672,7 @@ const Sidebar: React.FC = () => {
 
                                             <div className="space-y-2 pt-2 border-t border-zinc-800/70">
                                                 <div className="flex justify-between items-center">
-                                                    <span className="text-[0.8em] text-zinc-400 font-medium block">🌙 錄音自動省電暗屏</span>
+                                                    <span className="text-[0.8em] text-zinc-400 font-medium block">🌙 獨立錄音自動省電暗屏</span>
                                                     <span className="text-[0.75em] text-primary font-mono">
                                                         {(settings.autoDimDelay ?? 10) === 0 ? '關閉' : `${settings.autoDimDelay ?? 10} 秒`}
                                                     </span>
@@ -693,7 +693,7 @@ const Sidebar: React.FC = () => {
                                                     })}
                                                 </div>
                                                 <p className="text-[0.7em] text-zinc-500 leading-relaxed">
-                                                    錄音無操作後自動轉為 OLED 低耗電暗屏並維持收音（輕觸螢幕即恢復），協助手機長時間錄音省電。
+                                                    手機／平板使用「獨立錄音」且無操作時，自動轉為 OLED 低耗電暗屏並維持收音（輕觸即恢復）；會議助手 AI 不會自動暗屏，以免中斷閱讀與提問。
                                                 </p>
                                             </div>
 
