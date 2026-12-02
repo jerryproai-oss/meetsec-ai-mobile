@@ -253,7 +253,7 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${settings.apiKeys.openrouter}`,
-                "HTTP-Referer": "https://github.com/jerryXpro/MeetSec-AI", // Required by OpenRouter
+                "HTTP-Referer": "https://github.com/jerryproai-oss/meetsec-ai-mobile", // Required by OpenRouter
                 "X-Title": settings.appName // Required by OpenRouter
             },
             body: JSON.stringify({
@@ -366,7 +366,7 @@ export const testOpenRouterConnection = async (apiKey: string, model: string): P
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${apiKey}`,
-                "HTTP-Referer": "https://github.com/jerryXpro/MeetSec-AI",
+                "HTTP-Referer": "https://github.com/jerryproai-oss/meetsec-ai-mobile",
                 "X-Title": "MeetSec-AI Connect Test"
             },
             body: JSON.stringify({

@@ -2,7 +2,7 @@
 
 > **最後更新**：2026 年 4 月  
 > **線上版**：[https://meet-sec-ai-mobile.vercel.app/](https://meet-sec-ai-mobile.vercel.app/)  
-> **原始碼**：[https://github.com/jerryXpro/MeetSec-AI-Mobile](https://github.com/jerryXpro/MeetSec-AI-Mobile)
+> **原始碼**：[https://github.com/jerryproai-oss/meetsec-ai-mobile](https://github.com/jerryproai-oss/meetsec-ai-mobile)
 
 ---
 
@@ -1016,4 +1016,4 @@ Capacitor（由 Ionic 團隊開發）可以用原生 WebView 包裝現有程式�
 
 *MeetSec-AI 智慧會議秘書 v2.3 — 您的全方位 AI 辦公夥伴*
 
-> 如有任何問題或建議，歡迎至 [GitHub Issues](https://github.com/jerryXpro/MeetSec-AI-Mobile/issues) 回報。
+> 如有任何問題或建議，歡迎至 [GitHub Issues](https://github.com/jerryproai-oss/meetsec-ai-mobile/issues) 回報。
