@@ -712,9 +712,11 @@
 
 | 模型 | 免費額度與定位 |
 |------|------------------|
-| Gemini 4 Hydrogen | 最新日常主力（支援免費額度） |
-| Gemini 3.8 Flash | 高速穩定主力（支援免費額度） |
-| Gemini 3.5 Flash Lite | 極速省量備援（支援免費額度） |
+| Gemini 4 Hydrogen | 最新日常主力（5 RPM / 250K TPM） |
+| Gemini 3.8 Flash | 高速穩定主力（5 RPM / 250K TPM） |
+| Gemini 3.6 Flash | 穩定均衡主力（5 RPM / 250K TPM） |
+| Gemini 3.5 Flash Lite | 極速省量備援（15 RPM / 250K TPM） |
+| Gemini 3.1 Flash Lite | 輕量備援（15 RPM / 250K TPM） |
 | Gemini 3.8 Live | 即時語音對話（Live API 主力） |
 
 > 💡 **建議**：日常使用 2-3 把 Key 輪替，基本上可以滿足一般會議需求。

@@ -809,7 +809,9 @@ const Sidebar: React.FC = () => {
                                                                     <option value="google/gemini-4-neon">Google Gemini 4 Neon</option>
                                                                     <option value="google/gemini-4-hydrogen">Google Gemini 4 Hydrogen</option>
                                                                     <option value="google/gemini-3.8-flash">Google Gemini 3.8 Flash</option>
+                                                                    <option value="google/gemini-3.6-flash">Google Gemini 3.6 Flash</option>
                                                                     <option value="google/gemini-3.5-flash-lite">Google Gemini 3.5 Flash Lite</option>
+                                                                    <option value="google/gemini-3.1-flash-lite">Google Gemini 3.1 Flash Lite</option>
                                                                     <option value="google/gemma-4-31b-it:free">Google Gemma 4 31B (Free)</option>
                                                                 </optgroup>
                                                                 <optgroup label="OpenAI / Anthropic / DeepSeek">
@@ -877,13 +879,15 @@ const Sidebar: React.FC = () => {
                                                                 className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 text-[0.95em] focus:border-primary outline-none"
                                                             >
                                                                 <optgroup label="Gemini 4 系列（最新）">
-                                                                    <option value="gemini-4-carbon">Gemini 4 Carbon ⭐ 旗艦深度推理</option>
-                                                                    <option value="gemini-4-neon">Gemini 4 Neon 🔥 高效均衡推理</option>
-                                                                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen 🚀 日常主力（免費額度）</option>
+                                                                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen 🚀 最新主力（免費額度）</option>
+                                                                    <option value="gemini-4-neon">Gemini 4 Neon 🔥 高效均衡推理（付費）</option>
+                                                                    <option value="gemini-4-carbon">Gemini 4 Carbon ⭐ 旗艦深度推理（付費）</option>
                                                                 </optgroup>
-                                                                <optgroup label="Gemini 3 系列（穩定）">
-                                                                    <option value="gemini-3.8-flash">Gemini 3.8 Flash ⚡ 高速主力（免費額度）</option>
-                                                                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite 💨 極速省量（免費額度）</option>
+                                                                <optgroup label="Gemini 3 系列（穩定・免費額度）">
+                                                                    <option value="gemini-3.8-flash">Gemini 3.8 Flash ⚡ 高速主力（5 RPM）</option>
+                                                                    <option value="gemini-3.6-flash">Gemini 3.6 Flash 🚀 穩定均衡（5 RPM）</option>
+                                                                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite 💨 極速省量（15 RPM）</option>
+                                                                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite ⚡ 輕量備援（15 RPM）</option>
                                                                 </optgroup>
                                                             </select>
                                                         </div>

@@ -163,7 +163,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         'gemini-4-neon',
         'gemini-4-hydrogen',
         'gemini-3.8-flash',
+        'gemini-3.6-flash',
         'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
       ];
       if (!merged.geminiTranscriptionModel || !validAnalysisModels.includes(merged.geminiTranscriptionModel)) {
         const isLite = merged.geminiTranscriptionModel?.includes('lite');
