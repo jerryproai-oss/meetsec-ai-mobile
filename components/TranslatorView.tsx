@@ -16,10 +16,12 @@ interface TranslationEntry {
     translated: string;
     sourceLang: string;
     targetLang: string;
+    sourceLangCode?: string;
+    targetLangCode?: string;
 }
 
 const LANGUAGES = [
-    { code: 'zh-TW', name: '中文（繁體）', flag: '🇹🇼', langHint: 'Traditional Chinese (繁體中文)' },
+    { code: 'zh-TW', name: '中文（繁體）', flag: '🇹🇼', langHint: 'Traditional Chinese (繁體中文 / 台灣正體字)' },
     { code: 'zh-CN', name: '中文（簡體）', flag: '🇨🇳', langHint: 'Simplified Chinese (简体中文)' },
     { code: 'en-US', name: 'English', flag: '🇺🇸', langHint: 'English' },
     { code: 'ja-JP', name: '日本語', flag: '🇯🇵', langHint: 'Japanese (日本語)' },
@@ -27,11 +29,55 @@ const LANGUAGES = [
     { code: 'vi-VN', name: 'Tiếng Việt', flag: '🇻🇳', langHint: 'Vietnamese (Tiếng Việt)' },
 ];
 
+const BIDIRECTIONAL_STORAGE_KEY = 'meetsec_translator_bidirectional_v1';
+
+const loadBidirectionalPreference = (): boolean => {
+    try {
+        const raw = localStorage.getItem(BIDIRECTIONAL_STORAGE_KEY);
+        return raw === null ? true : raw === '1';
+    } catch {
+        return true;
+    }
+};
+
+/**
+ * Infers which side of a bidirectional language pair a piece of text belongs to
+ * so history labels and TTS playback use the matching language.
+ */
+const inferLangPairOrder = (
+    text: string,
+    langA: string,
+    langB: string
+): { sourceCode: string; targetCode: string } => {
+    const trimmed = text.trim();
+    if (!trimmed || langA === langB) {
+        return { sourceCode: langA, targetCode: langB };
+    }
+
+    const hasKana = /[\u3040-\u30ff]/.test(trimmed);
+    const hasHangul = /[\uac00-\ud7af\u1100-\u11ff]/.test(trimmed);
+    const hasVietnamese = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(trimmed);
+    const hasHan = /[\u4e00-\u9fff]/.test(trimmed);
+
+    let detected: string | null = null;
+    if (hasKana) detected = 'ja-JP';
+    else if (hasHangul) detected = 'ko-KR';
+    else if (hasVietnamese) detected = 'vi-VN';
+    else if (hasHan) detected = langA.startsWith('zh') ? langA : langB.startsWith('zh') ? langB : 'zh-TW';
+    else if (/[A-Za-z]/.test(trimmed)) detected = 'en-US';
+
+    if (detected === langB || (detected && langB.startsWith(detected.split('-')[0]) && !langA.startsWith(detected.split('-')[0]))) {
+        return { sourceCode: langB, targetCode: langA };
+    }
+    return { sourceCode: langA, targetCode: langB };
+};
+
 const TranslatorView: React.FC = () => {
     const { settings } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
     const [sourceLang, setSourceLang] = useState('zh-TW');
     const [targetLang, setTargetLang] = useState('en-US');
+    const [isBidirectional, setIsBidirectional] = useState<boolean>(() => loadBidirectionalPreference());
     const [history, setHistory] = useState<TranslationEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [showSettings, setShowSettings] = useState(false);
@@ -70,17 +116,30 @@ const TranslatorView: React.FC = () => {
     const nextStartTimeRef = useRef(0);
     const audioSourcesRef = useRef(new Set<AudioBufferSourceNode>());
 
+    // Echo suppression during AI audio playback (prevents open-speaker feedback loop in bidirectional mode)
+    const modelSpeakingRef = useRef(false);
+    const micCooldownUntilRef = useRef(0);
+
     // Transcription accumulation
     const currentInputRef = useRef('');
     const currentOutputRef = useRef('');
     const sourceLangRef = useRef(sourceLang);
     const targetLangRef = useRef(targetLang);
+    const isBidirectionalRef = useRef(isBidirectional);
 
     const historyContainerRef = useRef<HTMLDivElement>(null);
 
     // Keep refs in sync
     useEffect(() => { sourceLangRef.current = sourceLang; }, [sourceLang]);
     useEffect(() => { targetLangRef.current = targetLang; }, [targetLang]);
+    useEffect(() => {
+        isBidirectionalRef.current = isBidirectional;
+        try {
+            localStorage.setItem(BIDIRECTIONAL_STORAGE_KEY, isBidirectional ? '1' : '0');
+        } catch {
+            // ignore
+        }
+    }, [isBidirectional]);
 
     useEffect(() => {
         if (historyContainerRef.current) {
@@ -126,12 +185,14 @@ const TranslatorView: React.FC = () => {
     const handleTTS = useCallback(async (entry: TranslationEntry, mode: TTSMode) => {
         if (mode === 'off') return;
         setIsSpeaking(true);
+        const srcCode = entry.sourceLangCode || sourceLangRef.current;
+        const tgtCode = entry.targetLangCode || targetLangRef.current;
         try {
             if (mode === 'both') {
-                await speakText(entry.source, sourceLangRef.current);
+                await speakText(entry.source, srcCode);
                 await new Promise(r => setTimeout(r, 400));
             }
-            await speakText(entry.translated, targetLangRef.current);
+            await speakText(entry.translated, tgtCode);
         } finally {
             setIsSpeaking(false);
         }
@@ -139,7 +200,9 @@ const TranslatorView: React.FC = () => {
 
     const replayTTS = (entry: TranslationEntry, mode: 'source' | 'target') => {
         window.speechSynthesis?.cancel();
-        const langCode = mode === 'source' ? sourceLangRef.current : targetLangRef.current;
+        const langCode = mode === 'source'
+            ? (entry.sourceLangCode || sourceLangRef.current)
+            : (entry.targetLangCode || targetLangRef.current);
         const text = mode === 'source' ? entry.source : entry.translated;
         speakText(text, langCode);
     };
@@ -158,8 +221,26 @@ const TranslatorView: React.FC = () => {
 
     const buildSystemPrompt = useCallback(() => {
         const srcName = getLanguageName(sourceLang);
+        const srcHint = getLanguageHint(sourceLang);
         const tgtName = getLanguageName(targetLang);
         const tgtHint = getLanguageHint(targetLang);
+
+        if (isBidirectional) {
+            return `你是一位專業的雙向即時口譯員（Bidirectional Live Interpreter）。
+
+## 任務（雙向自動互譯）
+對話雙方會在【語言 A：${srcName} (${srcHint})】與【語言 B：${tgtName} (${tgtHint})】之間進行溝通：
+- 當你聽到說話者使用 **${srcName}** 時，立即精準翻譯並說出 **${tgtName} (${tgtHint})**。
+- 當你聽到說話者使用 **${tgtName}** 時，立即精準翻譯並說出 **${srcName} (${srcHint})**。
+
+## 絕對規則
+1. **只回覆翻譯結果**。不要加任何解釋、評論、問候語或「這句的意思是...」。
+2. **回覆只能使用對應的目標語言**，不可夾雜第三種語言；若翻譯成「中文（繁體）」，嚴格使用台灣繁體中文（正體字），嚴禁簡體中文。
+3. 自動依據說話者的語氣、正式程度與商業／製造業情境精準傳意，不增刪原意。
+4. 若為招呼語（例如你好、Hello），直接翻成另一邊的自然招呼語。
+5. 若完全聽不清楚內容，用與上一句對應的語言簡短提示再說一次。
+6. 使用口語化、自然流暢的譯文，不要輸出任何 markdown 符號。`;
+        }
 
         return `你是一位專業的即時口譯員。
 
@@ -168,14 +249,14 @@ const TranslatorView: React.FC = () => {
 
 ## 絕對規則
 1. **只回覆翻譯結果**。不要加任何解釋、評論、問候語或寒暄。
-2. **回覆必須完全使用 ${tgtName}**，不可夾雜其他語言。
+2. **回覆必須完全使用 ${tgtName}**，不可夾雜其他語言；若目標語言為繁體中文，嚴格使用台灣繁體中文（正體字）。
 3. 保持原文的語氣、正式程度和情感。
 4. 如果使用者說「你好」或其他招呼語，直接翻譯成 ${tgtName} 的對應打招呼用語。
 5. 如果無法聽清使用者說的話，用 ${tgtName} 說「請再說一次」。
 6. 用口語化、自然的方式翻譯，因為你的回答會被直接朗讀出來。
 7. 不要使用任何 markdown 格式符號。
 8. 翻譯要簡潔精準，口語對話風格。`;
-    }, [sourceLang, targetLang]);
+    }, [sourceLang, targetLang, isBidirectional]);
 
     // --- Gemini Live Connection ---
     const connectLive = useCallback(async () => {
@@ -328,17 +409,25 @@ const TranslatorView: React.FC = () => {
             const inputSampleRate = audioContextRef.current?.sampleRate || 16000;
             const downsampledData = downsampleBuffer(inputData, inputSampleRate, 16000);
 
-            // Noise gate
-            let sum = 0;
-            for (let i = 0; i < downsampledData.length; i++) {
-                sum += downsampledData[i] * downsampledData[i];
-            }
-            const rms = Math.sqrt(sum / downsampledData.length);
-            const threshold = settings.noiseThreshold ?? 0.002;
+            // Suppress microphone transmission while AI audio is playing (+ brief speaker reverb cooldown)
+            // so open-speaker bidirectional mode will not translate its own spoken output
+            const isSuppressingEcho = modelSpeakingRef.current || Date.now() < micCooldownUntilRef.current;
 
             let processedData = downsampledData;
-            if (rms < threshold) {
+            if (isSuppressingEcho) {
                 processedData = new Float32Array(downsampledData.length);
+            } else {
+                // Noise gate
+                let sum = 0;
+                for (let i = 0; i < downsampledData.length; i++) {
+                    sum += downsampledData[i] * downsampledData[i];
+                }
+                const rms = Math.sqrt(sum / downsampledData.length);
+                const threshold = settings.noiseThreshold ?? 0.002;
+
+                if (rms < threshold) {
+                    processedData = new Float32Array(downsampledData.length);
+                }
             }
 
             const pcmBlob = createPcmBlob(processedData);
@@ -380,12 +469,18 @@ const TranslatorView: React.FC = () => {
             const outputText = currentOutputRef.current.trim();
 
             if (inputText || outputText) {
+                const pair = isBidirectionalRef.current && inputText
+                    ? inferLangPairOrder(inputText, sourceLangRef.current, targetLangRef.current)
+                    : { sourceCode: sourceLangRef.current, targetCode: targetLangRef.current };
+
                 const entry: TranslationEntry = {
                     id: Date.now().toString(),
                     source: inputText || '...',
                     translated: outputText || '(翻譯中...)',
-                    sourceLang: getLanguageName(sourceLangRef.current),
-                    targetLang: getLanguageName(targetLangRef.current),
+                    sourceLang: getLanguageName(pair.sourceCode),
+                    targetLang: getLanguageName(pair.targetCode),
+                    sourceLangCode: pair.sourceCode,
+                    targetLangCode: pair.targetCode,
                 };
                 setHistory(prev => [...prev, entry]);
             }
@@ -397,10 +492,11 @@ const TranslatorView: React.FC = () => {
         }
 
         // Play audio
-        const base64Audio = message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
+        const base64Audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
         if (base64Audio && audioContextRef.current) {
             const ctx = audioContextRef.current;
             nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
+            modelSpeakingRef.current = true;
 
             const audioBytes = base64ToBytes(base64Audio);
             decodeAudioData(audioBytes, ctx, 24000, 1).then(audioBuffer => {
@@ -408,7 +504,13 @@ const TranslatorView: React.FC = () => {
                 const source = ctx.createBufferSource();
                 source.buffer = audioBuffer;
                 source.connect(ctx.destination);
-                source.addEventListener('ended', () => audioSourcesRef.current.delete(source));
+                source.addEventListener('ended', () => {
+                    audioSourcesRef.current.delete(source);
+                    if (audioSourcesRef.current.size === 0) {
+                        modelSpeakingRef.current = false;
+                        micCooldownUntilRef.current = Date.now() + 450;
+                    }
+                });
                 source.start(nextStartTimeRef.current);
                 nextStartTimeRef.current += audioBuffer.duration;
                 audioSourcesRef.current.add(source);
@@ -420,6 +522,8 @@ const TranslatorView: React.FC = () => {
             audioSourcesRef.current.forEach(source => { try { source.stop(); } catch {} });
             audioSourcesRef.current.clear();
             nextStartTimeRef.current = 0;
+            modelSpeakingRef.current = false;
+            micCooldownUntilRef.current = 0;
             currentOutputRef.current = '';
             setPartialOutput('');
         }
@@ -439,6 +543,8 @@ const TranslatorView: React.FC = () => {
         scriptProcessorRef.current = null;
         audioContextRef.current = null;
         nextStartTimeRef.current = 0;
+        modelSpeakingRef.current = false;
+        micCooldownUntilRef.current = 0;
     }, []);
 
     const disconnectLive = useCallback(() => {
@@ -475,11 +581,15 @@ const TranslatorView: React.FC = () => {
         setError(null);
         setInputText('');
 
-        const srcName = getLanguageName(sourceLang);
-        const tgtName = getLanguageName(targetLang);
-        const tgtHint = getLanguageHint(targetLang);
+        const resolvedPair = isBidirectional
+            ? inferLangPairOrder(text, sourceLang, targetLang)
+            : { sourceCode: sourceLang, targetCode: targetLang };
 
-        const prompt = `You are a professional translator.\n\n## CRITICAL RULE:\nYou MUST translate into ${tgtName} (${tgtHint}).\nDo NOT translate into English or any other language.\nThe output MUST be written entirely in ${tgtName}.\n\n## Task:\nTranslate the following text from ${srcName} into ${tgtName}.\n\n## Rules:\n- Output ONLY the translated text in ${tgtName}, nothing else.\n- Do NOT add any explanations, notes, or annotations.\n- Maintain the original tone and formality.\n\n## Text to translate:\n${text}`;
+        const srcName = getLanguageName(resolvedPair.sourceCode);
+        const tgtName = getLanguageName(resolvedPair.targetCode);
+        const tgtHint = getLanguageHint(resolvedPair.targetCode);
+
+        const prompt = `You are a professional translator.\n\n## CRITICAL RULE:\nYou MUST translate into ${tgtName} (${tgtHint}).\nDo NOT translate into any other language.\nThe output MUST be written entirely in ${tgtName}.${resolvedPair.targetCode === 'zh-TW' ? ' Strictly use Traditional Chinese (繁體中文／台灣正體字), never Simplified Chinese.' : ''}\n\n## Task:\nTranslate the following text from ${srcName} into ${tgtName}.\n\n## Rules:\n- Output ONLY the translated text in ${tgtName}, nothing else.\n- Do NOT add any explanations, notes, or annotations.\n- Maintain the original tone and formality.\n\n## Text to translate:\n${text}`;
 
         const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
 
@@ -510,6 +620,8 @@ const TranslatorView: React.FC = () => {
             translated,
             sourceLang: srcName,
             targetLang: tgtName,
+            sourceLangCode: resolvedPair.sourceCode,
+            targetLangCode: resolvedPair.targetCode,
         };
         setHistory(prev => [...prev, entry]);
         setIsTranslating(false);
@@ -518,7 +630,7 @@ const TranslatorView: React.FC = () => {
         if (ttsModeRef.current !== 'off' && success) {
             handleTTS(entry, ttsModeRef.current);
         }
-    }, [settings, sourceLang, targetLang, isTranslating, handleTTS]);
+    }, [settings, sourceLang, targetLang, isBidirectional, isTranslating, handleTTS]);
 
     // Send text through Live session
     const sendTextToLive = useCallback((text: string) => {
@@ -660,44 +772,89 @@ const TranslatorView: React.FC = () => {
                     </div>
                 )}
 
-                {/* Language Selector */}
-                <div className="flex items-center gap-2 justify-center">
-                    <select
-                        value={sourceLang}
-                        onChange={(e) => {
-                            if (isConnected) disconnectLive();
-                            setSourceLang(e.target.value);
-                        }}
-                        aria-label="來源語言"
-                        className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
-                    >
-                        {LANGUAGES.map(l => (
-                            <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
-                        ))}
-                    </select>
+                {/* Direction Mode & Language Selector */}
+                <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="inline-flex rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (!isBidirectional) {
+                                        if (isConnected) disconnectLive();
+                                        setIsBidirectional(true);
+                                    }
+                                }}
+                                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                                    isBidirectional
+                                        ? 'bg-emerald-600 text-white shadow-sm'
+                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                }`}
+                            >
+                                ⇄ 雙向自動互譯
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (isBidirectional) {
+                                        if (isConnected) disconnectLive();
+                                        setIsBidirectional(false);
+                                    }
+                                }}
+                                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                                    !isBidirectional
+                                        ? 'bg-emerald-600 text-white shadow-sm'
+                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                }`}
+                            >
+                                → 單向翻譯
+                            </button>
+                        </div>
+                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                            {isBidirectional ? '雙方輪流說話即自動互譯（含防回音抑制）' : '僅翻譯左側來源語言至右側'}
+                        </span>
+                    </div>
 
-                    <button
-                        onClick={swapLanguages}
-                        className="p-2 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-emerald-700 dark:text-emerald-400 transition-all hover:scale-105 active:scale-95 border border-zinc-300 dark:border-zinc-700 shrink-0"
-                        title="交換語言"
-                        aria-label="交換語言"
-                    >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
-                    </button>
+                    <div className="flex items-center gap-2 justify-center">
+                        <select
+                            value={sourceLang}
+                            onChange={(e) => {
+                                if (isConnected) disconnectLive();
+                                setSourceLang(e.target.value);
+                            }}
+                            aria-label={isBidirectional ? '語言 A' : '來源語言'}
+                            className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
+                        >
+                            {LANGUAGES.map(l => (
+                                <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
+                            ))}
+                        </select>
 
-                    <select
-                        value={targetLang}
-                        onChange={(e) => {
-                            if (isConnected) disconnectLive();
-                            setTargetLang(e.target.value);
-                        }}
-                        aria-label="目標語言"
-                        className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
-                    >
-                        {LANGUAGES.map(l => (
-                            <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
-                        ))}
-                    </select>
+                        <button
+                            type="button"
+                            onClick={swapLanguages}
+                            className="px-2.5 py-2 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-emerald-700 dark:text-emerald-400 transition-all hover:scale-105 active:scale-95 border border-zinc-300 dark:border-zinc-700 shrink-0 text-sm font-bold"
+                            title="交換語言位置"
+                            aria-label="交換語言"
+                        >
+                            {isBidirectional ? '⇄' : (
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+                            )}
+                        </button>
+
+                        <select
+                            value={targetLang}
+                            onChange={(e) => {
+                                if (isConnected) disconnectLive();
+                                setTargetLang(e.target.value);
+                            }}
+                            aria-label={isBidirectional ? '語言 B' : '目標語言'}
+                            className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
+                        >
+                            {LANGUAGES.map(l => (
+                                <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
+                            ))}
+                        </select>
+                    </div>
                 </div>
             </div>
 
@@ -706,8 +863,12 @@ const TranslatorView: React.FC = () => {
                 {history.length === 0 && !partialInput && !partialOutput ? (
                     <div className="flex flex-col items-center justify-center h-full text-zinc-600 dark:text-zinc-300 gap-4">
                         <svg className="w-16 h-16 text-zinc-400 dark:text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.25} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
-                        <p className="text-sm font-medium text-content">點擊下方麥克風開始即時語音翻譯</p>
-                        <p className="text-xs text-zinc-600 dark:text-zinc-400">使用 Gemini AI 即時口譯，說話即翻譯</p>
+                        <p className="text-sm font-medium text-content">點擊下方麥克風開始{isBidirectional ? '雙向自動語音互譯' : '即時語音翻譯'}</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400 text-center max-w-sm leading-relaxed">
+                            {isBidirectional
+                                ? `已啟用雙向模式：講 ${getLanguageName(sourceLang)} 會翻成 ${getLanguageName(targetLang)}，講 ${getLanguageName(targetLang)} 會自動翻回 ${getLanguageName(sourceLang)}`
+                                : '使用 Gemini AI 即時口譯，說話即翻譯'}
+                        </p>
                         <div className="flex flex-wrap gap-2 justify-center mt-2">
                             <span className="text-xs bg-surface border border-zinc-300 dark:border-zinc-700/70 px-3 py-1 rounded-full text-zinc-700 dark:text-zinc-300">🎙️ 語音輸入</span>
                             <span className="text-xs bg-surface border border-zinc-300 dark:border-zinc-700/70 px-3 py-1 rounded-full text-zinc-700 dark:text-zinc-300">🔊 AI 語音輸出</span>
@@ -758,7 +919,9 @@ const TranslatorView: React.FC = () => {
                                     <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800/70">
                                         <div className="flex items-center gap-2 mb-1.5">
                                             <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-                                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">{getLanguageName(sourceLang)} (辨識中...)</span>
+                                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                                                {isBidirectional ? `${getLanguageName(sourceLang)} / ${getLanguageName(targetLang)} (自動辨識中...)` : `${getLanguageName(sourceLang)} (辨識中...)`}
+                                            </span>
                                         </div>
                                         <p className="text-content text-sm leading-relaxed italic">{partialInput}</p>
                                     </div>
@@ -771,7 +934,9 @@ const TranslatorView: React.FC = () => {
                                                 <div className="w-1 h-4 bg-emerald-500 rounded-full animate-pulse" style={{animationDelay: '150ms'}}></div>
                                                 <div className="w-1 h-3 bg-emerald-500 rounded-full animate-pulse" style={{animationDelay: '300ms'}}></div>
                                             </div>
-                                            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{getLanguageName(targetLang)} (翻譯中...)</span>
+                                            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                                                {isBidirectional ? `${getLanguageName(sourceLang)} ⇄ ${getLanguageName(targetLang)} (雙向翻譯中...)` : `${getLanguageName(targetLang)} (翻譯中...)`}
+                                            </span>
                                         </div>
                                         <p className="text-emerald-950 dark:text-emerald-100 text-sm leading-relaxed font-medium italic">{partialOutput}</p>
                                     </div>
@@ -794,9 +959,13 @@ const TranslatorView: React.FC = () => {
                 {/* Status Bar when connected */}
                 {isConnected && (
                     <div className="mb-2 flex items-center justify-between bg-emerald-500/15 border border-emerald-500/35 rounded-xl px-3 py-1.5">
-                        <div className="flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></div>
-                            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">即時語音翻譯中 · {getLanguageName(sourceLang)} → {getLanguageName(targetLang)}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0"></div>
+                            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300 truncate">
+                                {isBidirectional
+                                    ? `雙向自動互譯中 · ${getLanguageName(sourceLang)} ⇄ ${getLanguageName(targetLang)}（防回音開啟）`
+                                    : `即時語音翻譯中 · ${getLanguageName(sourceLang)} → ${getLanguageName(targetLang)}`}
+                            </span>
                         </div>
                         <button
                             type="button"
