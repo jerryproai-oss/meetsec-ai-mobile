@@ -50,7 +50,8 @@ export function isTransientLoadError(err: unknown): boolean {
     msg.includes('500') ||
     msg.includes('504') ||
     msg.includes('internal') ||
-    msg.includes('deadline_exceeded')
+    msg.includes('deadline_exceeded') ||
+    msg.includes('empty_gemini_response')
   );
 }
 
@@ -76,9 +77,36 @@ export function isModelFallbackError(err: unknown): boolean {
   );
 }
 
+export function extractGeminiText(response: any, model: string): string {
+  const directText = typeof response?.text === 'string' ? response.text.trim() : '';
+  if (directText) return directText;
+
+  const parts = response?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    const nonThought = parts
+      .filter((p: any) => !p?.thought && typeof p?.text === 'string')
+      .map((p: any) => p.text)
+      .join('')
+      .trim();
+    if (nonThought) return nonThought;
+  }
+
+  const finishReason = response?.candidates?.[0]?.finishReason;
+  const blockReason = response?.promptFeedback?.blockReason;
+  throw new Error(
+    `EMPTY_GEMINI_RESPONSE (model=${model}, finish=${finishReason || 'none'}, block=${blockReason || 'none'})`
+  );
+}
+
 export function formatGeminiErrorMessage(err: unknown, actionLabel = 'Gemini 處理失敗'): string {
   const raw = extractRawMessage(err);
   const lower = raw.toLowerCase();
+
+  if (lower.includes('empty_gemini_response')) {
+    const detailMatch = raw.match(/\(([^)]+)\)/);
+    const detail = detailMatch ? ` [${detailMatch[1]}]` : '';
+    return `${actionLabel}：所有備援模型皆回傳空白內容（可能為無聲片段、音檔過長、M4A/AAC 編碼相容性或安全機制觸發）${detail}。建議轉為 MP3、縮短音檔長度或於設定切換其他模型後再試。`;
+  }
 
   if (isTransientLoadError(err)) {
     return `${actionLabel}：Gemini 伺服器目前流量尖峰壅塞（503），已自動重試並切換多組備援模型仍暫時無法連線，請稍候 10～30 秒後再試一次。`;

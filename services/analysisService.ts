@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { AppSettings, Message } from "../types";
-import { runWithGeminiFallback } from "../utils/geminiRetry";
+import { runWithGeminiFallback, extractGeminiText } from "../utils/geminiRetry";
 
 interface ContextFile {
     name: string;
@@ -323,7 +323,7 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
                         parts: [{ text: prompt }]
                     }
                 });
-                return response.text || "Gemini 未回傳任何內容。";
+                return extractGeminiText(response, model);
             }
         });
     }

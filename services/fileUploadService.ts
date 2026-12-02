@@ -1,5 +1,5 @@
 import { AppSettings } from "../types";
-import { runWithGeminiFallback } from "../utils/geminiRetry";
+import { runWithGeminiFallback, extractGeminiText } from "../utils/geminiRetry";
 
 /**
  * Universal Transcription Service
@@ -43,15 +43,21 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
     throw new Error("請先設定 Gemini API Key");
   }
 
-  // MimeType Fallback
-  let mimeType = file.type;
-  const ext = file.name.split('.').pop()?.toLowerCase();
-  if (!mimeType || mimeType === 'audio/x-m4a' || mimeType === '') {
-    const map: Record<string, string> = {
-      'mp3': 'audio/mp3', 'wav': 'audio/wav', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
-      'flac': 'audio/flac', 'ogg': 'audio/ogg', 'webm': 'audio/webm'
-    };
-    mimeType = map[ext || ''] || 'audio/mp3';
+  // Normalize MimeType reliably from extension (Windows/Safari often give audio/x-m4a, video/mp4, or empty type)
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  const extMimeMap: Record<string, string> = {
+    'mp3': 'audio/mp3',
+    'wav': 'audio/wav',
+    'm4a': 'audio/mp4',
+    'mp4': 'audio/mp4',
+    'aac': 'audio/aac',
+    'flac': 'audio/flac',
+    'ogg': 'audio/ogg',
+    'webm': 'audio/webm',
+  };
+  let mimeType = extMimeMap[ext] || file.type || 'audio/mp3';
+  if (mimeType === 'audio/x-m4a' || mimeType === 'audio/m4a' || mimeType === 'video/mp4') {
+    mimeType = 'audio/mp4';
   }
 
   const languageInstruction = settings.recordingLanguage === 'ja-JP'
@@ -117,7 +123,7 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
           let fileState = uploadResult.state;
           const fileName = uploadResult.name;
           let waitAttempts = 0;
-          const MAX_WAIT = 60;
+          const MAX_WAIT = 120; // Up to 4 minutes for large audio files
 
           while (fileState === 'PROCESSING' && waitAttempts < MAX_WAIT) {
             await new Promise(resolve => setTimeout(resolve, 2000));
@@ -126,6 +132,10 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
               const status = await ai.files.get({ name: fileName });
               fileState = status.state;
               console.log(`[Gemini File API] Processing... (${waitAttempts}/${MAX_WAIT}) State: ${fileState}`);
+              if (fileState === 'FAILED') {
+                const failMsg = (status as any).error?.message || 'Unknown processing failure';
+                throw new Error(`Gemini File API 無法解析此音檔 (${failMsg})，建議轉為 MP3 格式後重試。`);
+              }
             }
           }
 
@@ -145,9 +155,9 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
 
       const response = await ai.models.generateContent({
         model,
-        contents: { parts: contentParts }
+        contents: [{ role: 'user', parts: contentParts }]
       });
-      return response.text || "無法識別音訊內容 (Gemini returned empty).";
+      return extractGeminiText(response, model);
     }
   });
 };
