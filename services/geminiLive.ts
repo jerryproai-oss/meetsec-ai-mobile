@@ -278,12 +278,15 @@ export class GeminiLiveService {
       }
 
       let languagePrompt = "";
-      if (options.recordingLanguage === 'zh-TW') {
-        languagePrompt = "這場會議主要使用【繁體中文(台灣)】進行。請使用繁體中文準確轉錄，特別注意台灣的專業術語與慣用語。";
-      } else if (options.recordingLanguage === 'en-US') {
-        languagePrompt = "This meeting is primarily in English (US). Transcribe accurately.";
+      if (options.recordingLanguage === 'en-US') {
+        languagePrompt = "這場會議主要使用 English (US) 進行語音轉錄；除非使用者明確指定英文，否則 AI 對話回覆預設使用繁體中文（台灣）。";
       } else if (options.recordingLanguage === 'ja-JP') {
-        languagePrompt = "この会議は主に【日本語】で行われます。正確に書き起こしてください。";
+        languagePrompt = "這場會議主要使用日本語進行語音轉錄；除非使用者明確指定日文，否則 AI 對話回覆預設使用繁體中文（台灣）。";
+      } else {
+        languagePrompt = `【語言預設規範（極重要）】
+本系統所有對話與內容一律以【繁體中文（台灣正體字）】為預設語言：
+1. 即時語音轉錄（inputAudioTranscription）與 AI 回應轉錄（outputAudioTranscription）必須嚴格輸出台灣繁體中文與台灣慣用術語。
+2. 除非使用者明確要求切換為其他語言，否則所有口說回覆與文字內容嚴禁輸出簡體中文（简体中文）。`;
       }
 
       const finalSystemInstruction = `${baseSystemPrompt}\n${contextPrompt}\n${languagePrompt}\n${options.systemInstruction || ''}`;

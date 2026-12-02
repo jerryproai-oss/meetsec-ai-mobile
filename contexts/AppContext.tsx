@@ -157,6 +157,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!merged.sidebarWidth) merged.sidebarWidth = 320;
       if (!merged.assistantWidth) merged.assistantWidth = 384;
       if (merged.autoDimDelay === undefined) merged.autoDimDelay = 10;
+      if (!merged.recordingLanguage) merged.recordingLanguage = 'zh-TW';
       if (!merged.presetCommands) merged.presetCommands = defaultPresets; // Init presets if missing
 
       // Auto-migrate deprecated or invalid models to current active models

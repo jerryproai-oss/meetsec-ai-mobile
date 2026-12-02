@@ -358,10 +358,10 @@ export async function extractMemoriesFromConversation(
     .map((m) => `- ${m.content}`)
     .join('\n');
 
-  const prompt = `請從以下「使用者與小家人」的對話紀錄中，整理兩件事並回傳純 JSON：
+  const prompt = `請從以下「使用者與小家人」的對話紀錄中，整理兩件事並回傳純 JSON（所有欄位文字必須嚴格使用【繁體中文／台灣正體字】，嚴禁使用簡體中文）：
 1. "episodeSummary": 一句 20～65 字繁體中文摘要，說明這次聊了什麼重點（例如「討論生產部週會進度與下次看診提醒」）。
 2. "facts": 陣列，僅抽取「值得長期記住、下次對話不用再重複問」的穩定事實（例如姓名稱呼、家人關係、飲食喜好/禁忌、公司與職責、固定行程、個人習慣）。如果只是天氣查詢、問候或一次性資訊，請留空陣列 []。
-   每筆物件格式：{"category": "profile"|"preference"|"family"|"work"|"reminder"|"fact", "content": "簡短明確的事實陳述"}
+   每筆物件格式：{"category": "profile"|"preference"|"family"|"work"|"reminder"|"fact", "content": "簡短明確的繁體中文事實陳述"}
 
 既有的長期記憶（請勿重複抽取相同內容）：
 ${existingList || '（尚無）'}

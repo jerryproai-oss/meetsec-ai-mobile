@@ -68,7 +68,7 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
     ? "The audio is in Japanese. Transcribe in Japanese."
     : settings.recordingLanguage === 'en-US'
       ? "The audio is in English. Transcribe in English."
-      : "The audio is in Traditional Chinese (Taiwan). Transcribe in Traditional Chinese.";
+      : "The default language is Traditional Chinese (Taiwan / 繁體中文). ALL transcribed speech, speaker labels, and notes MUST strictly use Traditional Chinese (台灣正體字); NEVER output Simplified Chinese (简体中文).";
 
   const systemPrompt = `
       You are an expert audio transcriber specializing in **Speaker Diarization**.

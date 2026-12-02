@@ -218,7 +218,7 @@ export const chatWithTranscript = async (
     2. **不要**重複使用者的問題。
     3. 直接針對問題回答，答案盡量精簡。
     4. 必須根據下方提供的【會議逐字稿】與【補充參考資料】內容回答。如果找不到相關資訊，請誠實回答「資料中未提及此內容」。
-    5. 請使用與會議內容一致的語言（通常是繁體中文）回答。
+    5. 所有回答與對話內容預設必須嚴格使用【繁體中文（台灣正體字）】，嚴禁使用簡體中文（除非使用者明確指定其他語言）。
     
     ---
     【補充參考資料 (Context Files)】
@@ -321,7 +321,10 @@ async function callLLM(prompt: string, settings: AppSettings): Promise<string> {
                     contents: {
                         role: 'user',
                         parts: [{ text: prompt }]
-                    }
+                    },
+                    config: {
+                        systemInstruction: '你是專業會議助手。所有回覆、分析與內容預設一律嚴格使用繁體中文（台灣正體字）與台灣慣用語，嚴禁輸出簡體中文（除非使用者明確要求使用其他語言）。',
+                    },
                 });
                 return extractGeminiText(response, model);
             }
