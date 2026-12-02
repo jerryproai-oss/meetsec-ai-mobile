@@ -12,6 +12,8 @@ const Controls: React.FC = () => {
         error,
         sessionDuration,
         uploadFile,
+        retryLastAudioTranscription,
+        lastAudioFileName,
         isProcessingFile,
         meetingTitle,
         setMeetingTitle,
@@ -109,9 +111,22 @@ const Controls: React.FC = () => {
             />
 
             {error && (
-                <div className="pointer-events-auto mb-4 bg-red-900/80 border border-red-500/50 text-red-200 px-4 py-2 rounded-lg text-sm flex items-center gap-2 shadow-lg backdrop-blur-sm animate-fade-in-up">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    {error}
+                <div role="alert" className="pointer-events-auto mb-4 w-[92%] max-w-2xl bg-red-900/85 border border-red-500/50 text-red-100 px-4 py-3 rounded-xl text-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xl backdrop-blur-md animate-fade-in-up">
+                    <div className="flex items-start gap-2 leading-relaxed">
+                        <svg className="w-4 h-4 mt-0.5 shrink-0 text-red-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                        <span>{error}</span>
+                    </div>
+                    {lastAudioFileName && !isProcessingFile && (
+                        <button
+                            type="button"
+                            onClick={retryLastAudioTranscription}
+                            className="shrink-0 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5"
+                            title={`不需重新挑選或上傳，直接重新辨識：${lastAudioFileName}`}
+                        >
+                            <span>🔄</span>
+                            <span>重新辨識（免重傳）</span>
+                        </button>
+                    )}
                 </div>
             )}
 

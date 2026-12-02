@@ -1,4 +1,4 @@
-import { createContext } from 'react';
+import React, { createContext } from 'react';
 import { ConnectionState, Message, TemporaryFile } from '../types';
 
 export interface LiveContextType {
@@ -14,6 +14,8 @@ export interface LiveContextType {
     connect: (useSystemAudio?: boolean) => Promise<void>;
     disconnect: () => Promise<void>;
     uploadFile: (file: File) => Promise<void>;
+    retryLastAudioTranscription: () => Promise<void>;
+    lastAudioFileName: string | null;
     isProcessingFile: boolean;
     error: string | null;
     sessionDuration: number;

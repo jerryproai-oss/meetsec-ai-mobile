@@ -34,6 +34,10 @@ export const transcribeAudioFile = async (
 
 // --- Provider Implementations ---
 
+// Cache uploaded File API URIs across retries / manual re-transcribe clicks (Gemini keeps uploaded files 48h)
+const uploadedFileCache = new Map<string, { fileUri: string; fileName?: string; cachedAt: number }>();
+const FILE_CACHE_TTL_MS = 40 * 60 * 60 * 1000;
+
 /**
  * Google Gemini Implementation (Multimodal) with Key Rotation & Fallback
  */
@@ -89,9 +93,6 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
       })
     : null;
 
-  // Cache uploaded File API URI per API key across fallback models
-  const uploadedFileUriByKey = new Map<string, string>();
-
   const primaryModel = settings.geminiTranscriptionModel || 'gemini-3.8-flash';
 
   return await runWithGeminiFallback({
@@ -108,7 +109,28 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
           { text: systemPrompt }
         ];
       } else {
-        let fileUri = uploadedFileUriByKey.get(key);
+        const cacheKey = `${file.name}:${file.size}:${file.lastModified}:${key.slice(-8)}`;
+        const cached = uploadedFileCache.get(cacheKey);
+        let fileUri: string | undefined;
+
+        if (cached && Date.now() - cached.cachedAt < FILE_CACHE_TTL_MS) {
+          if (cached.fileName) {
+            try {
+              const status = await ai.files.get({ name: cached.fileName });
+              if (status.state === 'ACTIVE') {
+                fileUri = cached.fileUri;
+                console.log(`[Gemini File API] Reusing uploaded file URI (skip re-upload): ${fileUri}`);
+              } else {
+                uploadedFileCache.delete(cacheKey);
+              }
+            } catch {
+              uploadedFileCache.delete(cacheKey);
+            }
+          } else {
+            fileUri = cached.fileUri;
+          }
+        }
+
         if (!fileUri) {
           console.log(`[Gemini File API] Uploading ${file.name} (${(file.size / 1024 / 1024).toFixed(1)}MB)...`);
           const uploadResult = await ai.files.upload({
@@ -143,8 +165,8 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
             throw new Error(`Gemini File API 檔案處理逾時或失敗 (State: ${fileState})。請稍後重試。`);
           }
 
-          uploadedFileUriByKey.set(key, fileUri);
-          console.log(`[Gemini File API] File ready: ${fileUri}`);
+          uploadedFileCache.set(cacheKey, { fileUri, fileName, cachedAt: Date.now() });
+          console.log(`[Gemini File API] File ready & cached: ${fileUri}`);
         }
 
         contentParts = [

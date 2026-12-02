@@ -26,6 +26,7 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [temporaryFiles, setTemporaryFiles] = useState<TemporaryFile[]>([]);
 
   const [isProcessingFile, setIsProcessingFile] = useState(false);
+  const [lastAudioFile, setLastAudioFile] = useState<File | null>(null);
   const [fullAudioUrl, setFullAudioUrl] = useState<string | null>(null);
 
   const speakerMapRef = useRef<Record<string, string>>({});
@@ -290,6 +291,7 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return;
     }
 
+    setLastAudioFile(file);
     setIsProcessingFile(true);
     setError(null);
 
@@ -327,11 +329,17 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
 
     } catch (err: any) {
+      URL.revokeObjectURL(audioUrl);
       setError(err.message);
       setMessages(prev => prev.filter(m => m.id !== uploadMsgId));
     } finally {
       setIsProcessingFile(false);
     }
+  };
+
+  const retryLastAudioTranscription = async () => {
+    if (!lastAudioFile || isProcessingFile) return;
+    await uploadFile(lastAudioFile);
   };
 
   const resetSession = async () => {
@@ -343,6 +351,7 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setSessionStartTime(null);
     setMeetingTitle("");
     setFullAudioUrl(null);
+    setLastAudioFile(null);
     clearTemporaryFiles();
     setError(null);
   };
@@ -378,6 +387,8 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       connect,
       disconnect,
       uploadFile,
+      retryLastAudioTranscription,
+      lastAudioFileName: lastAudioFile?.name || null,
       isProcessingFile,
       error,
       sessionDuration,
