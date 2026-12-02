@@ -392,10 +392,19 @@ const Sidebar: React.FC = () => {
                                 </button>
 
                                 <div className="pt-2 px-2">
-                                    <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-500/10 to-purple-500/10 border border-indigo-500/20 text-center">
-                                        <p className="text-xs text-indigo-300 mb-2">💡 小提示</p>
-                                        <p className="text-xs text-zinc-400">目前為 <span className="text-white font-mono">v2.3 (Mobile Premium)</span> 版本。點擊上方的「功能設定」可管理知識庫與系統參數。</p>
-                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSidebarTab('settings')}
+                                        className="w-full p-4 rounded-xl bg-gradient-to-br from-indigo-500/10 to-purple-500/10 border border-indigo-500/20 hover:border-indigo-400/40 transition-all text-center space-y-1.5 cursor-pointer"
+                                    >
+                                        <p className="text-xs text-indigo-300 font-medium">💡 小提示</p>
+                                        <p className="text-xs text-zinc-400 leading-relaxed">
+                                            目前為 <span className="text-white font-mono">v2.4 (Mobile Premium)</span> 版本。點擊此處或上方「功能設定」可管理知識庫與系統參數。
+                                        </p>
+                                        <p className={`text-[0.7rem] font-medium ${settings.apiKeys.gemini ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                            {settings.apiKeys.gemini ? '✅ Gemini API Key 已設定' : '⚠️ 尚未設定 Gemini API Key（點擊前往設定）'}
+                                        </p>
+                                    </button>
                                 </div>
                             </div>
                         )}
