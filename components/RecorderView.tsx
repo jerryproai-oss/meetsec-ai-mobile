@@ -9,6 +9,7 @@ const RecorderTab: React.FC = () => {
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
     const {
         isRecording,
+        isPaused,
         duration,
         volume,
         frequencyData,
@@ -16,6 +17,8 @@ const RecorderTab: React.FC = () => {
         error,
         isProcessing: isRecordingProcessing,
         startRecording,
+        pauseRecording,
+        resumeRecording,
         stopRecording
     } = useAudioRecorder();
 
@@ -171,6 +174,16 @@ const RecorderTab: React.FC = () => {
                 {!isRecording && !blob && (
                     <div className="absolute text-zinc-600 text-sm font-mono">等待錄音...</div>
                 )}
+                {isRecording && (
+                    <div className={`absolute top-4 left-4 flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
+                        isPaused
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            : 'bg-red-500/15 text-red-300 border-red-500/30'
+                    }`}>
+                        <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-amber-400' : 'bg-red-500 animate-pulse'}`} />
+                        {isPaused ? '已暫停' : '錄音中'}
+                    </div>
+                )}
                 <div className="absolute top-4 right-4 font-mono text-2xl font-bold text-primary tabular-nums drop-shadow-md">
                     {formatTime(duration)}
                 </div>
@@ -203,15 +216,49 @@ const RecorderTab: React.FC = () => {
                     </select>
                 </div>
 
-                <div className="flex items-center gap-6">
+                <div className="flex items-center gap-5">
                     {!isRecording ? (
-                        <button onClick={() => { requestWakeLock(); startRecording(selectedMicId, selectedFormat); }} className="w-16 h-16 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-500/20 transition-all hover:scale-105 active:scale-95" title="開始錄音">
+                        <button
+                            onClick={() => { requestWakeLock(); startRecording(selectedMicId, selectedFormat); }}
+                            className="w-16 h-16 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-500/20 transition-all hover:scale-105 active:scale-95"
+                            title="開始錄音"
+                        >
                             <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /></svg>
                         </button>
                     ) : (
-                        <button onClick={() => { releaseWakeLock(); stopRecording(); }} className="w-16 h-16 rounded-full bg-zinc-800 border-2 border-red-500 text-red-500 flex items-center justify-center shadow-lg transition-all hover:scale-105 active:scale-95" title="停止錄音">
-                            <div className="w-6 h-6 bg-current rounded-sm" />
-                        </button>
+                        <>
+                            {!isPaused ? (
+                                <button
+                                    onClick={pauseRecording}
+                                    className="h-14 px-5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-105 active:scale-95 text-sm font-medium"
+                                    title="暫停錄音"
+                                >
+                                    <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                                        <rect x="6" y="5" width="4" height="14" rx="1" />
+                                        <rect x="14" y="5" width="4" height="14" rx="1" />
+                                    </svg>
+                                    暫停
+                                </button>
+                            ) : (
+                                <button
+                                    onClick={resumeRecording}
+                                    className="h-14 px-5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-105 active:scale-95 text-sm font-medium"
+                                    title="繼續錄音"
+                                >
+                                    <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                                        <path d="M8 5v14l11-7z" />
+                                    </svg>
+                                    繼續錄音
+                                </button>
+                            )}
+                            <button
+                                onClick={() => { releaseWakeLock(); stopRecording(); }}
+                                className="w-14 h-14 rounded-full bg-zinc-800 hover:bg-red-500/20 border-2 border-red-500 text-red-500 flex items-center justify-center shadow-lg transition-all hover:scale-105 active:scale-95"
+                                title="停止並完成錄音"
+                            >
+                                <div className="w-5 h-5 bg-current rounded-sm" />
+                            </button>
+                        </>
                     )}
                 </div>
 

@@ -3,6 +3,7 @@ import { encodeWAVToBlob, encodeMP3 } from '../utils/audioUtils';
 
 export interface RecorderState {
     isRecording: boolean;
+    isPaused: boolean;
     duration: number; // in seconds
     volume: number; // 0-1
     frequencyData: Uint8Array;
@@ -15,6 +16,7 @@ export type AudioFormat = 'wav' | 'webm' | 'mp3' | 'm4a';
 
 export const useAudioRecorder = () => {
     const [isRecording, setIsRecording] = useState(false);
+    const [isPaused, setIsPaused] = useState(false);
     const [duration, setDuration] = useState(0);
     const [volume, setVolume] = useState(0);
     const [frequencyData, setFrequencyData] = useState<Uint8Array>(new Uint8Array(128));
@@ -30,17 +32,23 @@ export const useAudioRecorder = () => {
     const analyserRef = useRef<AnalyserNode | null>(null);
 
     const chunksRef = useRef<Blob[]>([]);
-    const audioBuffersRef = useRef<Float32Array[]>([]); // For WAV PCM data
+    const audioBuffersRef = useRef<Float32Array[]>([]); // For WAV/MP3 PCM data
     const startTimeRef = useRef<number>(0);
+    const accumulatedMsRef = useRef<number>(0);
+    const isPausedRef = useRef<boolean>(false);
     const timerIntervalRef = useRef<number>(0);
     const rafRef = useRef<number>(0);
     const sampleRateRef = useRef<number>(44100);
+    const resolvedMimeTypeRef = useRef<string>('audio/webm');
 
     const formatRef = useRef<AudioFormat>('wav');
 
     const startRecording = useCallback(async (selectedDeviceId?: string, format: AudioFormat = 'wav') => {
         try {
             formatRef.current = format;
+            isPausedRef.current = false;
+            accumulatedMsRef.current = 0;
+            setIsPaused(false);
             setBlob(null);
             setError(null);
             setDuration(0);
@@ -82,24 +90,32 @@ export const useAudioRecorder = () => {
                 processorRef.current = processor;
 
                 processor.onaudioprocess = (e) => {
-                    // Logic is handled via closing in stopRecording, but we check ref existence
-                    if (!processorRef.current) return;
+                    if (!processorRef.current || isPausedRef.current) return;
                     const inputData = e.inputBuffer.getChannelData(0);
-                    // Clone the data
                     audioBuffersRef.current.push(new Float32Array(inputData));
                 };
 
                 source.connect(processor);
                 processor.connect(ctx.destination); // Creating a fake connection to keep it alive
-                setIsRecording(true); // Set state inside to ensure it starts processing
             } else {
                 // MediaRecorder (WebM or M4A)
-                let mimeType = 'audio/webm';
+                let mimeType = '';
                 if (format === 'm4a') {
-                    mimeType = 'audio/mp4';
-                    // Fallback check if needed? Browsers usually support it or throw.
+                    const m4aCandidates = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+                    mimeType = m4aCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+                    if (!mimeType) {
+                        stream.getTracks().forEach((t) => t.stop());
+                        await ctx.close().catch(() => {});
+                        audioContextRef.current = null;
+                        setError('此瀏覽器不支援原生 M4A (audio/mp4) 錄音，請改選 WebM 或 MP3 格式。');
+                        return;
+                    }
+                } else {
+                    const webmCandidates = ['audio/webm;codecs=opus', 'audio/webm'];
+                    mimeType = webmCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || 'audio/webm';
                 }
 
+                resolvedMimeTypeRef.current = mimeType;
                 const recorder = new MediaRecorder(stream, { mimeType });
                 mediaRecorderRef.current = recorder;
 
@@ -115,24 +131,30 @@ export const useAudioRecorder = () => {
 
             // Timer
             timerIntervalRef.current = window.setInterval(() => {
-                setDuration(Math.floor((Date.now() - startTimeRef.current) / 1000));
-            }, 1000);
+                if (isPausedRef.current) return;
+                const elapsedMs = accumulatedMsRef.current + (Date.now() - startTimeRef.current);
+                setDuration(Math.floor(elapsedMs / 1000));
+            }, 250);
 
             // Visualizer Loop
             const updateVisualizer = () => {
                 if (!analyserRef.current) return;
-                const dataArray = new Uint8Array(analyser.frequencyBinCount);
-                analyser.getByteFrequencyData(dataArray);
+                if (isPausedRef.current) {
+                    setVolume(0);
+                    setFrequencyData(new Uint8Array(analyser.frequencyBinCount));
+                } else {
+                    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+                    analyser.getByteFrequencyData(dataArray);
 
-                // Calculate volume
-                let sum = 0;
-                for (let i = 0; i < dataArray.length; i++) {
-                    sum += dataArray[i];
+                    let sum = 0;
+                    for (let i = 0; i < dataArray.length; i++) {
+                        sum += dataArray[i];
+                    }
+                    const avg = sum / dataArray.length;
+
+                    setVolume(avg / 255);
+                    setFrequencyData(dataArray);
                 }
-                const avg = sum / dataArray.length;
-
-                setVolume(avg / 255);
-                setFrequencyData(dataArray);
 
                 rafRef.current = requestAnimationFrame(updateVisualizer);
             };
@@ -142,7 +164,36 @@ export const useAudioRecorder = () => {
             console.error('Failed to start recording', err);
             setError(err instanceof Error ? err.message : 'Failed to start recording');
         }
-    }, [isRecording]); // Added dependency though logic guards handle it
+    }, [isRecording]);
+
+    const pauseRecording = useCallback(() => {
+        if (!isRecording || isPausedRef.current) return;
+
+        isPausedRef.current = true;
+        setIsPaused(true);
+        accumulatedMsRef.current += Date.now() - startTimeRef.current;
+        setDuration(Math.floor(accumulatedMsRef.current / 1000));
+
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+            mediaRecorderRef.current.pause();
+        }
+    }, [isRecording]);
+
+    const resumeRecording = useCallback(async () => {
+        if (!isRecording || !isPausedRef.current) return;
+
+        if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+            await audioContextRef.current.resume().catch(() => {});
+        }
+
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'paused') {
+            mediaRecorderRef.current.resume();
+        }
+
+        startTimeRef.current = Date.now();
+        isPausedRef.current = false;
+        setIsPaused(false);
+    }, [isRecording]);
 
     const stopRecording = useCallback(async () => {
         if (!isRecording) return;
@@ -153,14 +204,21 @@ export const useAudioRecorder = () => {
         if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
 
-        // Stop Media Recorder (WebM)
+        // Stop Media Recorder (WebM / M4A) and wait for final data chunk
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-            mediaRecorderRef.current.stop();
-            // Need to wait for last data? internal onstop handle? 
-            // Simplified: Just process immediately after short delay or promise
+            const recorder = mediaRecorderRef.current;
+            await new Promise<void>((resolve) => {
+                const prevOnStop = recorder.onstop;
+                recorder.onstop = (ev) => {
+                    if (typeof prevOnStop === 'function') prevOnStop.call(recorder, ev);
+                    resolve();
+                };
+                recorder.stop();
+            });
+            mediaRecorderRef.current = null;
         }
 
-        // Stop ScriptProcessor (WAV)
+        // Stop ScriptProcessor (WAV / MP3)
         if (processorRef.current) {
             processorRef.current.disconnect();
             processorRef.current = null;
@@ -169,6 +227,7 @@ export const useAudioRecorder = () => {
         // Stop Stream
         if (streamRef.current) {
             streamRef.current.getTracks().forEach(track => track.stop());
+            streamRef.current = null;
         }
 
         // Close Audio Context
@@ -177,13 +236,14 @@ export const useAudioRecorder = () => {
             audioContextRef.current = null;
         }
 
+        analyserRef.current = null;
+        isPausedRef.current = false;
+        setIsPaused(false);
         setIsRecording(false);
 
         // Process Data
-        // Process Data
         try {
             if (formatRef.current === 'wav' || formatRef.current === 'mp3') {
-                // Merge buffers
                 const buffers = audioBuffersRef.current;
                 if (buffers.length === 0) {
                     setError("無法擷取音訊資料 (No audio data captured)");
@@ -209,7 +269,7 @@ export const useAudioRecorder = () => {
                 }
             } else {
                 // WebM or M4A
-                const mimeType = formatRef.current === 'm4a' ? 'audio/mp4' : 'audio/webm';
+                const mimeType = formatRef.current === 'm4a' ? 'audio/mp4' : resolvedMimeTypeRef.current || 'audio/webm';
                 const finalBlob = new Blob(chunksRef.current, { type: mimeType });
                 setBlob(finalBlob);
             }
@@ -245,6 +305,7 @@ export const useAudioRecorder = () => {
 
     return {
         isRecording,
+        isPaused,
         duration,
         volume,
         frequencyData,
@@ -252,6 +313,8 @@ export const useAudioRecorder = () => {
         error,
         isProcessing,
         startRecording,
+        pauseRecording,
+        resumeRecording,
         stopRecording
     };
 };
