@@ -7,6 +7,8 @@ import { ConnectionState } from '../types';
 import { downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
+import VoicePickerGrid from './VoicePickerGrid';
+import { loadTranslatorVoice, saveTranslatorVoice } from '../utils/voices';
 
 interface TranslationEntry {
     id: string;
@@ -25,14 +27,6 @@ const LANGUAGES = [
     { code: 'vi-VN', name: 'Tiếng Việt', flag: '🇻🇳', langHint: 'Vietnamese (Tiếng Việt)' },
 ];
 
-const GEMINI_VOICES = [
-    { name: 'Aoede', label: 'Aoede', gender: '女聲' },
-    { name: 'Kore', label: 'Kore', gender: '女聲' },
-    { name: 'Puck', label: 'Puck', gender: '男聲' },
-    { name: 'Charon', label: 'Charon', gender: '男聲' },
-    { name: 'Fenrir', label: 'Fenrir', gender: '男聲' },
-];
-
 const TranslatorView: React.FC = () => {
     const { settings } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
@@ -41,8 +35,13 @@ const TranslatorView: React.FC = () => {
     const [history, setHistory] = useState<TranslationEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [showSettings, setShowSettings] = useState(false);
-    const [selectedVoice, setSelectedVoice] = useState(settings.geminiVoice || 'Kore');
+    const [selectedVoice, setSelectedVoice] = useState(() => loadTranslatorVoice(settings.voiceName || 'Kore'));
     const [inputText, setInputText] = useState('');
+
+    const handleSelectVoice = (voiceName: string) => {
+        setSelectedVoice(voiceName);
+        saveTranslatorVoice(voiceName);
+    };
     const [isTranslating, setIsTranslating] = useState(false);
 
     // TTS (Browser SpeechSynthesis for text mode)
@@ -360,15 +359,19 @@ const TranslatorView: React.FC = () => {
         // Input transcription (user speech = source language)
         if (message.serverContent?.inputTranscription) {
             const text = message.serverContent.inputTranscription.text;
-            currentInputRef.current += text;
-            setPartialInput(currentInputRef.current);
+            if (typeof text === 'string' && text.length > 0) {
+                currentInputRef.current += text;
+                setPartialInput(currentInputRef.current);
+            }
         }
 
         // Output transcription (AI speech = translated text)
         if (message.serverContent?.outputTranscription) {
             const text = message.serverContent.outputTranscription.text;
-            currentOutputRef.current += text;
-            setPartialOutput(currentOutputRef.current);
+            if (typeof text === 'string' && text.length > 0) {
+                currentOutputRef.current += text;
+                setPartialOutput(currentOutputRef.current);
+            }
         }
 
         // Turn complete — save to history
@@ -606,23 +609,18 @@ const TranslatorView: React.FC = () => {
                 {showSettings && (
                     <div className="mb-3 p-3.5 bg-background/85 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3 animate-fade-in-up">
                         {/* Voice Selection */}
-                        <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🎙️ AI 語音角色</span>
-                            <div className="flex gap-1.5 flex-wrap justify-end">
-                                {GEMINI_VOICES.map(v => (
-                                    <button
-                                        key={v.name}
-                                        onClick={() => setSelectedVoice(v.name)}
-                                        className={`px-2.5 py-1 text-xs rounded-lg border transition-all ${
-                                            selectedVoice === v.name
-                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 font-semibold'
-                                                : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400'
-                                        }`}
-                                    >
-                                        {v.label} ({v.gender})
-                                    </button>
-                                ))}
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🎙️ AI 語音角色 (30 種)</span>
+                                <span className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">目前：{selectedVoice}</span>
                             </div>
+                            <VoicePickerGrid
+                                selectedVoice={selectedVoice}
+                                onSelect={handleSelectVoice}
+                                accent="emerald"
+                                columnsClass="grid-cols-2 sm:grid-cols-3"
+                                maxHeightClass="max-h-48"
+                            />
                         </div>
                         <p className="text-xs text-zinc-600 dark:text-zinc-400 pl-1">
                             ⚠️ 切換語音需重新連線才會生效（語音翻譯模式使用 AI 語音）

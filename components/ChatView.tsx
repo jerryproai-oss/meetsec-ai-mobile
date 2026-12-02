@@ -22,6 +22,14 @@ import {
 } from '../utils/familyMemory';
 import { ConnectionState, KnowledgeProfile } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
+import VoicePickerGrid from './VoicePickerGrid';
+import {
+    XIAOJIAREN_PERSONAS,
+    XiaoJiaRenVoiceConfig,
+    loadXiaoJiaRenVoiceConfig,
+    saveXiaoJiaRenVoiceConfig,
+    findVoiceOption,
+} from '../utils/voices';
 
 interface ChatSource {
     title: string;
@@ -36,14 +44,6 @@ interface ChatMessage {
     isPartial?: boolean;
     sources?: ChatSource[];
 }
-
-const GEMINI_VOICES = [
-    { name: 'Aoede', label: 'Aoede', gender: '女聲' },
-    { name: 'Kore', label: 'Kore', gender: '女聲' },
-    { name: 'Puck', label: 'Puck', gender: '男聲' },
-    { name: 'Charon', label: 'Charon', gender: '男聲' },
-    { name: 'Fenrir', label: 'Fenrir', gender: '男聲' },
-];
 
 const extractGroundingSources = (groundingMetadata: any): ChatSource[] => {
     const chunks = groundingMetadata?.groundingChunks;
@@ -69,7 +69,8 @@ const buildSystemPrompt = (
     mode: 'voice' | 'text',
     memoryStore: FamilyMemoryStore,
     profiles: KnowledgeProfile[],
-    recentContextLines: string[] = []
+    recentContextLines: string[] = [],
+    voiceConfig?: XiaoJiaRenVoiceConfig
 ): string => {
     const nowStr = new Date().toLocaleString('zh-TW', {
         year: 'numeric',
@@ -92,6 +93,12 @@ const buildSystemPrompt = (
     const recentSessionSection = recentContextLines.length > 0
         ? `\n## 【目前對話畫面上的近期對話（供接續語意）】\n${recentContextLines.join('\n')}\n`
         : '';
+
+    const selectedPersona = XIAOJIAREN_PERSONAS.find((p) => p.id === voiceConfig?.personaId) || XIAOJIAREN_PERSONAS[0];
+    const customNote = voiceConfig?.customStyleNote?.trim();
+    const personaSection = `\n## 【目前角色語氣設定】\n- 風格模式：${selectedPersona.label}（${selectedPersona.promptDirective}）${
+        customNote ? `\n- 使用者自訂補充要求：${customNote}` : ''
+    }\n`;
 
     const modeSection =
         mode === 'voice'
@@ -124,7 +131,7 @@ ${nowStr}
 - **絕對不可以**憑空捏造或猜測即時性資訊。
 - 如果搜尋不到結果，請誠實告知：「我剛才查了一下，但沒有找到最新的資料喔。」
 - 回答時可以簡要說明資料來源或查詢時間，例如：「我剛才幫你查了一下...」
-${memorySection}${recentSessionSection}${locationSection}
+${memorySection}${recentSessionSection}${personaSection}${locationSection}
 ## 回答風格：
 - 簡潔有力，不要長篇大論（除非對方要求詳細解釋）
 - 適當使用「我覺得」「我認為」表達觀點
@@ -151,10 +158,19 @@ const ChatView: React.FC = () => {
     const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
     const importFileRef = useRef<HTMLInputElement>(null);
 
-    // Voice conversation state
+    // Voice & Persona conversation state (persisted)
     const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.DISCONNECTED);
-    const [selectedVoice, setSelectedVoice] = useState('Kore');
+    const [voiceConfig, setVoiceConfig] = useState<XiaoJiaRenVoiceConfig>(() => loadXiaoJiaRenVoiceConfig());
+    const selectedVoice = voiceConfig.voiceName;
     const [showVoicePanel, setShowVoicePanel] = useState(false);
+
+    useEffect(() => {
+        saveXiaoJiaRenVoiceConfig(voiceConfig);
+    }, [voiceConfig]);
+
+    const updateVoiceConfig = (patch: Partial<XiaoJiaRenVoiceConfig>) => {
+        setVoiceConfig((prev) => ({ ...prev, ...patch }));
+    };
 
     // Location state
     const [userLocation, setUserLocation] = useState<UserLocation | null>(() => loadUserLocation());
@@ -488,7 +504,7 @@ const ChatView: React.FC = () => {
                     },
                     inputAudioTranscription: {},
                     outputAudioTranscription: {},
-                    systemInstruction: buildSystemPrompt(userLocation, 'voice', memoryStore, profiles, recentContextLines),
+                    systemInstruction: buildSystemPrompt(userLocation, 'voice', memoryStore, profiles, recentContextLines, voiceConfig),
                     tools: [{ googleSearch: {} }],
                 };
 
@@ -597,7 +613,7 @@ const ChatView: React.FC = () => {
             cleanupAudio();
             releaseWakeLock();
         }
-    }, [settings, selectedVoice, userLocation, memoryStore, profiles]);
+    }, [settings, selectedVoice, voiceConfig, userLocation, memoryStore, profiles]);
 
     const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
         if (!audioContextRef.current) return;
@@ -648,42 +664,46 @@ const ChatView: React.FC = () => {
         // Input transcription (user speech)
         if (message.serverContent?.inputTranscription) {
             const text = message.serverContent.inputTranscription.text;
-            currentInputRef.current += text;
+            if (typeof text === 'string' && text.length > 0) {
+                currentInputRef.current += text;
 
-            // Update partial message
-            setMessages(prev => {
-                const last = prev[prev.length - 1];
-                if (last && last.role === 'user' && last.isPartial) {
-                    return [...prev.slice(0, -1), { ...last, text: currentInputRef.current }];
-                }
-                return [...prev, {
-                    id: `input-${Date.now()}`,
-                    role: 'user',
-                    text: currentInputRef.current,
-                    timestamp: Date.now(),
-                    isPartial: true,
-                }];
-            });
+                // Update partial message
+                setMessages(prev => {
+                    const last = prev[prev.length - 1];
+                    if (last && last.role === 'user' && last.isPartial) {
+                        return [...prev.slice(0, -1), { ...last, text: currentInputRef.current }];
+                    }
+                    return [...prev, {
+                        id: `input-${Date.now()}`,
+                        role: 'user',
+                        text: currentInputRef.current,
+                        timestamp: Date.now(),
+                        isPartial: true,
+                    }];
+                });
+            }
         }
 
         // Output transcription (AI speech)
         if (message.serverContent?.outputTranscription) {
             const text = message.serverContent.outputTranscription.text;
-            currentOutputRef.current += text;
+            if (typeof text === 'string' && text.length > 0) {
+                currentOutputRef.current += text;
 
-            setMessages(prev => {
-                const last = prev[prev.length - 1];
-                if (last && last.role === 'ai' && last.isPartial) {
-                    return [...prev.slice(0, -1), { ...last, text: currentOutputRef.current }];
-                }
-                return [...prev, {
-                    id: `output-${Date.now()}`,
-                    role: 'ai',
-                    text: currentOutputRef.current,
-                    timestamp: Date.now(),
-                    isPartial: true,
-                }];
-            });
+                setMessages(prev => {
+                    const last = prev[prev.length - 1];
+                    if (last && last.role === 'ai' && last.isPartial) {
+                        return [...prev.slice(0, -1), { ...last, text: currentOutputRef.current }];
+                    }
+                    return [...prev, {
+                        id: `output-${Date.now()}`,
+                        role: 'ai',
+                        text: currentOutputRef.current,
+                        timestamp: Date.now(),
+                        isPartial: true,
+                    }];
+                });
+            }
         }
 
         // Capture search grounding sources if sent by Live API
@@ -865,7 +885,7 @@ const ChatView: React.FC = () => {
                 role: m.role === 'user' ? 'user' as const : 'model' as const,
                 parts: [{ text: m.text }]
             }));
-            const systemInstruction = buildSystemPrompt(userLocation, 'text', memoryStore, profiles);
+            const systemInstruction = buildSystemPrompt(userLocation, 'text', memoryStore, profiles, [], voiceConfig);
             const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
 
             const loadingId = `loading-${Date.now()}`;
@@ -1384,35 +1404,67 @@ const ChatView: React.FC = () => {
                     </div>
                 )}
 
-                {/* Voice Selection Panel */}
+                {/* Voice & Persona Selection Panel */}
                 {showVoicePanel && (
-                    <div className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3 animate-fade-in-up">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">🎙️ Gemini AI 語音角色</span>
-                            {isConnected && (
-                                <span className="text-xs text-amber-700 dark:text-amber-300">⚠️ 需重新連線才能切換語音</span>
-                            )}
+                    <div className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3.5 animate-fade-in-up">
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                                    🎙️ Gemini AI 語音角色 (30 種)
+                                    {findVoiceOption(selectedVoice)?.style ? ` · 目前：${selectedVoice} (${findVoiceOption(selectedVoice)?.style})` : ''}
+                                </span>
+                                {isConnected && (
+                                    <span className="text-xs text-amber-700 dark:text-amber-300">⚠️ 需重新連線才能切換語音</span>
+                                )}
+                            </div>
+                            <VoicePickerGrid
+                                selectedVoice={selectedVoice}
+                                onSelect={(voice) => updateVoiceConfig({ voiceName: voice })}
+                                accent="purple"
+                                columnsClass="grid-cols-2 sm:grid-cols-3"
+                                maxHeightClass="max-h-52"
+                            />
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                            {GEMINI_VOICES.map(v => (
-                                <button
-                                    key={v.name}
-                                    onClick={() => setSelectedVoice(v.name)}
-                                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-all text-left ${
-                                        selectedVoice === v.name
-                                            ? 'bg-purple-500/20 border-purple-500/50 text-purple-900 dark:text-purple-200 font-semibold'
-                                            : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600'
-                                    }`}
-                                >
-                                    <span className="text-sm">{v.gender === '女聲' ? '👩' : '👨'}</span>
-                                    <div>
-                                        <p className="text-xs font-medium">{v.label}</p>
-                                        <p className="text-xs text-zinc-600 dark:text-zinc-400">{v.gender}</p>
-                                    </div>
-                                </button>
-                            ))}
+
+                        {/* Persona & Tone Presets */}
+                        <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">🎭 小家人說話性格／角色風格</span>
+                                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">文字與語音同步套用</span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                                {XIAOJIAREN_PERSONAS.map((p) => {
+                                    const active = voiceConfig.personaId === p.id;
+                                    return (
+                                        <button
+                                            key={p.id}
+                                            type="button"
+                                            onClick={() => updateVoiceConfig({ personaId: p.id })}
+                                            title={p.description}
+                                            className={`flex items-start gap-2 px-2.5 py-2 rounded-lg border transition-all text-left ${
+                                                active
+                                                    ? 'bg-purple-500/20 border-purple-500/60 text-purple-900 dark:text-purple-200 font-semibold'
+                                                    : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600'
+                                            }`}
+                                        >
+                                            <span className="text-sm shrink-0">{p.icon}</span>
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-medium truncate">{p.label}</p>
+                                                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 line-clamp-1">{p.description}</p>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <input
+                                type="text"
+                                value={voiceConfig.customStyleNote}
+                                onChange={(e) => updateVoiceConfig({ customStyleNote: e.target.value })}
+                                placeholder="自訂稱呼或語氣備註（選填，例：稱呼我 Jerry、語氣像老朋友）"
+                                className="w-full bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-content placeholder:text-zinc-500 focus:outline-none focus:border-purple-500"
+                            />
                         </div>
-                        <p className="text-xs text-zinc-600 dark:text-zinc-400">✨ 使用 Gemini Live API 即時語音對話</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400">✨ 已自動記憶您的語音與角色風格偏好</p>
                     </div>
                 )}
             </div>

@@ -3,6 +3,8 @@ import { useLive } from '../hooks/useLive';
 import { useApp } from '../contexts/AppContext';
 import { ConnectionState } from '../types';
 import { downloadTranscriptAsText } from '../utils/downloadUtils';
+import VoicePickerGrid from './VoicePickerGrid';
+import { findVoiceOption } from '../utils/voices';
 
 const Controls: React.FC = () => {
     const {
@@ -271,41 +273,45 @@ const Controls: React.FC = () => {
                                     if (el) el.classList.toggle('hidden');
                                 }}
                                 aria-label="選擇 AI 語音角色"
+                                title={`AI 語音角色：${settings.voiceName || 'Aoede'}`}
                                 className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-white/10 bg-zinc-200/70 dark:bg-black/25 text-content hover:bg-zinc-300/70 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 ${isConnected ? 'bg-transparent border-transparent px-1' : ''}`}
                             >
-                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-                                <span className={isConnected ? 'hidden' : ''}>{settings.voiceName || 'Aoede'}</span>
+                                <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+                                <span className={isConnected ? 'hidden' : 'whitespace-nowrap'}>
+                                    {settings.voiceName || 'Aoede'}
+                                    {findVoiceOption(settings.voiceName || 'Aoede')?.style ? ` · ${findVoiceOption(settings.voiceName || 'Aoede')?.style}` : ''}
+                                </span>
                             </button>
 
-                            {/* Dropdown Menu (Fixed Position to avoid clipping) */}
-                            <div id="voice-dropdown" className="hidden absolute bottom-full right-0 mb-2 w-48 bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl shadow-2xl overflow-hidden z-50 animate-fade-in-up">
-                                <div className="p-2 space-y-1">
-                                    <div className="text-xs text-zinc-600 dark:text-zinc-400 font-bold px-2 py-1 uppercase tracking-wider">女聲 (Female)</div>
-                                    {['Aoede', 'Kore'].map(voice => (
+                            {/* Dropdown Menu (30 Voices Popover) */}
+                            <div id="voice-dropdown" className="hidden absolute bottom-full right-0 mb-2 w-80 max-w-[88vw] bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl shadow-2xl overflow-hidden z-50 animate-fade-in-up">
+                                <div className="p-3 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-content">🎙️ 選擇 AI 語音角色 (30 種)</span>
                                         <button
-                                            key={voice}
-                                            onClick={() => {
-                                                updateSettings({ voiceName: voice });
-                                                document.getElementById('voice-dropdown')?.classList.add('hidden');
-                                            }}
-                                            className={`w-full text-left px-3 py-1.5 text-sm rounded-lg transition-colors ${settings.voiceName === voice ? 'bg-primary text-white font-medium' : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-content'}`}
+                                            type="button"
+                                            onClick={() => document.getElementById('voice-dropdown')?.classList.add('hidden')}
+                                            className="p-1 text-zinc-500 hover:text-content rounded"
+                                            aria-label="關閉語音選單"
                                         >
-                                            {voice}
+                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                                         </button>
-                                    ))}
-                                    <div className="text-xs text-zinc-600 dark:text-zinc-400 font-bold px-2 py-1 uppercase tracking-wider mt-2">男聲 (Male)</div>
-                                    {['Puck', 'Charon', 'Fenrir'].map(voice => (
-                                        <button
-                                            key={voice}
-                                            onClick={() => {
-                                                updateSettings({ voiceName: voice });
-                                                document.getElementById('voice-dropdown')?.classList.add('hidden');
-                                            }}
-                                            className={`w-full text-left px-3 py-1.5 text-sm rounded-lg transition-colors ${settings.voiceName === voice ? 'bg-primary text-white font-medium' : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-content'}`}
-                                        >
-                                            {voice}
-                                        </button>
-                                    ))}
+                                    </div>
+                                    <VoicePickerGrid
+                                        selectedVoice={settings.voiceName || 'Aoede'}
+                                        onSelect={(voice) => {
+                                            updateSettings({ voiceName: voice });
+                                            document.getElementById('voice-dropdown')?.classList.add('hidden');
+                                        }}
+                                        accent="primary"
+                                        columnsClass="grid-cols-2"
+                                        maxHeightClass="max-h-60"
+                                    />
+                                    {isConnected && (
+                                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                            ⚠️ 下次連線時套用新語音
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         </div>
