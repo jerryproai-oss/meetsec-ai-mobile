@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAudioRecorder, AudioFormat } from '../hooks/useAudioRecorder';
 import { useApp } from '../contexts/AppContext';
 import { useWakeLock } from '../hooks/useWakeLock';
+import RecordingDimOverlay from './RecordingDimOverlay';
 
 // --- Sub-Component: Recorder Tab ---
 const RecorderTab: React.FC = () => {
-    const { settings } = useApp();
+    const { settings, updateSettings } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
+    const [manualDimSignal, setManualDimSignal] = useState(0);
     const {
         isRecording,
         isPaused,
@@ -269,11 +271,46 @@ const RecorderTab: React.FC = () => {
                     )}
                 </div>
 
+                {/* Power-saver auto-dim quick control */}
+                <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                    <span className="text-zinc-600 dark:text-zinc-400">🌙 省電暗屏</span>
+                    <select
+                        value={settings.autoDimDelay ?? 10}
+                        onChange={(e) => updateSettings({ autoDimDelay: Number(e.target.value) })}
+                        aria-label="自動省電暗屏秒數"
+                        className="bg-surface border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-content focus:border-primary outline-none"
+                    >
+                        <option value={0}>關閉（保持正常亮度）</option>
+                        <option value={5}>5 秒後自動變暗</option>
+                        <option value={10}>10 秒後自動變暗</option>
+                        <option value={30}>30 秒後自動變暗</option>
+                        <option value={60}>60 秒後自動變暗</option>
+                    </select>
+                    {isRecording && !isPaused && (
+                        <button
+                            type="button"
+                            onClick={() => setManualDimSignal((s) => s + 1)}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-700 text-content font-medium transition-colors"
+                            title="立即進入省電低亮度顯示"
+                        >
+                            立即變暗
+                        </button>
+                    )}
+                </div>
+
                 {isRecording && (
                     <p className="text-xs text-zinc-600 dark:text-zinc-400 text-center max-w-sm leading-relaxed">
                         💡 系統已啟用螢幕防休眠；手機瀏覽器錄音請保持螢幕開啟，避免按電源鍵鎖定螢幕導致系統中止麥克風。
                     </p>
                 )}
+
+                <RecordingDimOverlay
+                    isActive={isRecording && !isPaused}
+                    delaySeconds={settings.autoDimDelay ?? 10}
+                    durationText={formatTime(duration)}
+                    statusLabel="獨立錄音進行中"
+                    manualDimSignal={manualDimSignal}
+                />
 
                 {isRecordingProcessing && (
                     <div className="text-primary text-sm font-medium animate-pulse">正在處理錄音檔案...</div>

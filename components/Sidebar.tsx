@@ -670,6 +670,33 @@ const Sidebar: React.FC = () => {
                                                 </div>
                                             </div>
 
+                                            <div className="space-y-2 pt-2 border-t border-zinc-800/70">
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-[0.8em] text-zinc-400 font-medium block">🌙 錄音自動省電暗屏</span>
+                                                    <span className="text-[0.75em] text-primary font-mono">
+                                                        {(settings.autoDimDelay ?? 10) === 0 ? '關閉' : `${settings.autoDimDelay ?? 10} 秒`}
+                                                    </span>
+                                                </div>
+                                                <div className="grid grid-cols-5 gap-1.5">
+                                                    {([0, 5, 10, 30, 60] as const).map((sec) => {
+                                                        const active = (settings.autoDimDelay ?? 10) === sec;
+                                                        return (
+                                                            <button
+                                                                key={sec}
+                                                                type="button"
+                                                                onClick={() => updateSettings({ autoDimDelay: sec })}
+                                                                className={`py-1.5 rounded border text-xs transition-all ${active ? 'bg-primary/20 border-primary text-white font-semibold' : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-600'}`}
+                                                            >
+                                                                {sec === 0 ? '關閉' : `${sec}秒`}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <p className="text-[0.7em] text-zinc-500 leading-relaxed">
+                                                    錄音無操作後自動轉為 OLED 低耗電暗屏並維持收音（輕觸螢幕即恢復），協助手機長時間錄音省電。
+                                                </p>
+                                            </div>
+
                                             {/* --- Section 1: Live Recording (ALWAYS Semantic) --- */}
                                             <div className="space-y-4 pt-2 border-t border-zinc-800">
                                                 <div className="space-y-1">

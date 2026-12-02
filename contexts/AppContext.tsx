@@ -126,7 +126,8 @@ const defaultSettings: AppSettings = {
   sidebarWidth: 320,
   assistantWidth: 384,
 
-  noiseThreshold: 0.002 // Default high sensitivity
+  noiseThreshold: 0.002, // Default high sensitivity
+  autoDimDelay: 10 // Auto-dim OLED screen after 10s while recording to save battery
 };
 
 
@@ -155,6 +156,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!merged.customColors.icon) merged.customColors.icon = '#71717a';
       if (!merged.sidebarWidth) merged.sidebarWidth = 320;
       if (!merged.assistantWidth) merged.assistantWidth = 384;
+      if (merged.autoDimDelay === undefined) merged.autoDimDelay = 10;
       if (!merged.presetCommands) merged.presetCommands = defaultPresets; // Init presets if missing
 
       // Auto-migrate deprecated or invalid models to current active models

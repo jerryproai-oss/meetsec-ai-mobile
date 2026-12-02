@@ -89,6 +89,7 @@ export interface AppSettings {
 
   // Audio Settings
   noiseThreshold: number;
+  autoDimDelay?: number; // Seconds of inactivity during recording before dimming screen (0 = off)
 
   // Theme Settings (Restored)
   themeMode: 'preset' | 'custom' | 'system';

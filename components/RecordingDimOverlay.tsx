@@ -1,0 +1,128 @@
+import React, { useEffect, useRef, useState } from 'react';
+
+interface RecordingDimOverlayProps {
+    /** Whether recording/live capture is actively running */
+    isActive: boolean;
+    /** Seconds of inactivity before dimming (0 disables auto-dim) */
+    delaySeconds: number;
+    /** Elapsed duration formatted string (e.g. 00:01:24) */
+    durationText: string;
+    /** Visible status label in dimmed state */
+    statusLabel: string;
+    /** Increment this counter to trigger immediate dim manually */
+    manualDimSignal?: number;
+}
+
+/**
+ * Low-power OLED screen-dimming overlay for mobile/tablet recordings.
+ * Keeps browser foreground & Wake Lock active while reducing pixel luminance
+ * to near-black yet readable minimum.
+ */
+const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
+    isActive,
+    delaySeconds,
+    durationText,
+    statusLabel,
+    manualDimSignal = 0,
+}) => {
+    const [isDimmed, setIsDimmed] = useState(false);
+    const timeoutRef = useRef<number | null>(null);
+    const prevManualSignalRef = useRef(manualDimSignal);
+
+    const clearTimer = () => {
+        if (timeoutRef.current !== null) {
+            window.clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+        }
+    };
+
+    // Trigger immediate manual dim when requested
+    useEffect(() => {
+        if (manualDimSignal !== prevManualSignalRef.current) {
+            prevManualSignalRef.current = manualDimSignal;
+            if (isActive) {
+                clearTimer();
+                setIsDimmed(true);
+            }
+        }
+    }, [manualDimSignal, isActive]);
+
+    // Auto-dim inactivity timer while recording is active
+    useEffect(() => {
+        if (!isActive) {
+            clearTimer();
+            setIsDimmed(false);
+            return;
+        }
+
+        if (isDimmed || delaySeconds <= 0) {
+            clearTimer();
+            return;
+        }
+
+        const scheduleDim = () => {
+            clearTimer();
+            timeoutRef.current = window.setTimeout(() => {
+                setIsDimmed(true);
+            }, delaySeconds * 1000);
+        };
+
+        scheduleDim();
+
+        const handleUserActivity = () => {
+            scheduleDim();
+        };
+
+        window.addEventListener('pointerdown', handleUserActivity, { passive: true });
+        window.addEventListener('keydown', handleUserActivity, { passive: true });
+
+        return () => {
+            clearTimer();
+            window.removeEventListener('pointerdown', handleUserActivity);
+            window.removeEventListener('keydown', handleUserActivity);
+        };
+    }, [isActive, isDimmed, delaySeconds]);
+
+    if (!isActive || !isDimmed) return null;
+
+    const handleWake = (e: React.SyntheticEvent) => {
+        // Consume the tap so underlying Stop/Pause controls aren't triggered accidentally
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDimmed(false);
+    };
+
+    return (
+        <div
+            role="button"
+            tabIndex={0}
+            aria-label="省電暗屏模式中，輕觸螢幕喚醒"
+            onClick={handleWake}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+                    handleWake(e);
+                }
+            }}
+            className="fixed inset-0 z-[500] bg-black/95 flex flex-col items-center justify-center px-6 text-center select-none cursor-pointer animate-fade-in"
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.96)' }}
+        >
+            <div className="space-y-4 opacity-55">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-zinc-800 bg-zinc-950/80">
+                    <span className="w-2 h-2 rounded-full bg-red-700 animate-pulse" />
+                    <span className="text-xs font-medium text-zinc-400 tracking-wide">{statusLabel}</span>
+                </div>
+
+                <div className="font-mono text-4xl font-semibold text-zinc-400 tabular-nums tracking-wider">
+                    {durationText}
+                </div>
+
+                <div className="pt-4 space-y-1">
+                    <p className="text-xs text-zinc-500">🌙 省電低亮度顯示中（持續收音不鎖屏）</p>
+                    <p className="text-xs text-zinc-600">輕觸螢幕任一處即可恢復顯示</p>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default RecordingDimOverlay;
