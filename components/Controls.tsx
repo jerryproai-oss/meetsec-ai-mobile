@@ -130,6 +130,21 @@ const Controls: React.FC = () => {
                 </div>
             )}
 
+            {/* Chat Input Row (Docked cleanly above Glass Bar in normal flow so it never covers Transcript) */}
+            {isConnected && !showEndConfirm && (
+                <form onSubmit={handleSendText} className="pointer-events-auto mb-2.5 w-[92%] max-w-md relative animate-fade-in-up">
+                    <input
+                        type="text"
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder="輸入訊息向會議 AI 提問..."
+                        aria-label="輸入訊息向會議 AI 提問"
+                        className="w-full bg-surface border border-zinc-300 dark:border-zinc-700 rounded-full px-4 py-2 pr-10 text-sm text-content focus:outline-none focus:border-primary shadow-lg transition-all placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
+                    />
+                    <button type="submit" disabled={!chatInput.trim()} aria-label="送出訊息" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-primary hover:opacity-80 disabled:opacity-30"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg></button>
+                </form>
+            )}
+
             {/* Floating Glass Bar */}
             <div className={`pointer-events-auto w-[92%] max-w-4xl glass rounded-2xl md:rounded-full transition-all shadow-2xl ring-1 ring-white/10 ${isConnected ? 'p-2 flex flex-row items-center justify-between gap-2' : 'p-2 md:p-3 flex flex-col md:flex-row items-center justify-between gap-3 md:gap-6'}`}>
 
@@ -166,20 +181,6 @@ const Controls: React.FC = () => {
 
                 {/* 2. Main Action (Center/Right if Connected) */}
                 <div className={`flex flex-col items-center justify-center gap-2 order-1 md:order-2 ${isConnected ? 'flex-1 flex-row justify-end pr-1' : 'w-full md:w-auto'}`}>
-                    {/* Chat Input (Only when connected) */}
-                    {isConnected && !showEndConfirm && (
-                        <form onSubmit={handleSendText} className="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 w-[90%] md:w-[280px] animate-fade-in-up md:mb-0 md:bottom-20 z-10">
-                            <input
-                                type="text"
-                                value={chatInput}
-                                onChange={(e) => setChatInput(e.target.value)}
-                                placeholder="輸入訊息..."
-                                className="w-full bg-surface/95 backdrop-blur-md border border-zinc-300 dark:border-zinc-700 rounded-full px-4 py-2 pl-4 pr-10 text-sm text-content focus:outline-none focus:border-primary shadow-lg transition-all placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
-                            />
-                            <button type="submit" disabled={!chatInput.trim()} aria-label="送出訊息" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-primary hover:opacity-80 disabled:opacity-30"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg></button>
-                        </form>
-                    )}
-
                     <div className="flex flex-col md:flex-row items-center gap-3 w-full md:w-auto">
                         {!isConnected && (
                             <input
