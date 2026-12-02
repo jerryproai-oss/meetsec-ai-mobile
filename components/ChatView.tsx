@@ -473,9 +473,8 @@ const ChatView: React.FC = () => {
             const foundSources = extractGroundingSources(liveGrounding);
             if (foundSources.length > 0) {
                 setMessages(prev => {
-                    const idx = [...prev].reverse().findIndex(m => m.role === 'ai');
-                    if (idx === -1) return prev;
-                    const targetIdx = prev.length - 1 - idx;
+                    const targetIdx = prev.findLastIndex(m => m.role === 'ai');
+                    if (targetIdx === -1) return prev;
                     const updated = [...prev];
                     updated[targetIdx] = { ...updated[targetIdx], sources: foundSources };
                     return updated;

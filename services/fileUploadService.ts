@@ -251,7 +251,7 @@ const transcribeWithOpenAI = async (file: File, settings: AppSettings): Promise<
     if (error.message?.includes('exceeded your current quota') || error.message?.includes('429')) {
       throw new Error("OpenAI 額度不足或已過期 (Quota Exceeded)。請檢查您的 Billing 設定或餘額。");
     }
-    throw new Error(`OpenAI 轉錄失敗: ${error.message}`);
+    throw new Error(`OpenAI 轉錄失敗: ${error.message}`, { cause: error });
   }
 };
 

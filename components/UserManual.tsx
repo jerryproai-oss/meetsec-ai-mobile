@@ -200,6 +200,18 @@ const UserManual: React.FC<UserManualProps> = ({ isOpen, onClose }) => {
         }
     }, [isOpen, markdownContent]);
 
+    // Dismiss modal on Escape key (when not editing)
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !isEditing) {
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, isEditing, onClose]);
+
     const handleSave = () => {
         localStorage.setItem(STORAGE_KEY, markdownContent);
         setIsEditing(false);
@@ -223,9 +235,15 @@ const UserManual: React.FC<UserManualProps> = ({ isOpen, onClose }) => {
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+        <div
+            className="fixed inset-0 z-[300] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-fade-in"
+            onClick={onClose}
+            role="dialog"
+            aria-modal="true"
+            aria-label="使用說明書"
+        >
             <div
-                className="bg-surface border border-zinc-700 w-[95%] h-[95%] md:w-[80%] md:h-[85vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-slide-up"
+                className="bg-surface border border-zinc-700 w-[95%] h-[95%] md:w-[80%] md:h-[85dvh] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-slide-up"
                 onClick={e => e.stopPropagation()}
             >
                 {/* Header */}

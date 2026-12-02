@@ -42,7 +42,7 @@ const AppLayout: React.FC = () => {
   }[settings.uiFontSize] || 'text-sm';
 
   return (
-    <div className={`flex h-screen bg-background text-zinc-100 overflow-hidden selection:bg-blue-500/30 ${fontFamilyClass} ${uiFontSizeClass}`}>
+    <div className={`flex h-screen supports-[height:100dvh]:h-dvh bg-background text-zinc-100 overflow-hidden selection:bg-blue-500/30 ${fontFamilyClass} ${uiFontSizeClass}`}>
 
       {/* 1. Left Sidebar (History & Settings) */}
       <Sidebar />

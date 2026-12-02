@@ -54,7 +54,7 @@ export const parseFileToText = async (
         }
     } catch (error: any) {
         console.error("File parsing error:", error);
-        throw new Error(`檔案解析失敗 (${file.name}): ${error.message}`);
+        throw new Error(`檔案解析失敗 (${file.name}): ${error.message}`, { cause: error });
     }
 };
 
@@ -154,7 +154,7 @@ const parseOldDoc = async (file: File): Promise<string> => {
             console.error("Fallback text parsing failed:", fallbackErr);
         }
 
-        throw new Error("無法解析舊版 .doc 文件。這可能不是標準的 Word 格式(可能是損毀或特規產出)，請您手動開啟後「另存新檔為 .docx 或 .pdf」再上傳 (" + err.message + ")");
+        throw new Error("無法解析舊版 .doc 文件。這可能不是標準的 Word 格式(可能是損毀或特規產出)，請您手動開啟後「另存新檔為 .docx 或 .pdf」再上傳 (" + err.message + ")", { cause: err });
     }
 };
 

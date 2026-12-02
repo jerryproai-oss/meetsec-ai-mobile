@@ -3,6 +3,9 @@ import { useLive } from '../hooks/useLive';
 import { useApp } from '../contexts/AppContext';
 import { Message } from '../types';
 
+const isImeComposing = (e: React.KeyboardEvent): boolean =>
+    e.nativeEvent.isComposing || e.keyCode === 229;
+
 // ============================================================================
 // COMPONENT: Transcript Line
 // ============================================================================
@@ -85,7 +88,13 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                     value={editContentValue}
                     onChange={(e) => setEditContentValue(e.target.value)}
                     onBlur={handleContentSave}
-                    onKeyDown={(e) => e.key === 'Enter' && handleContentSave()}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                            if (isImeComposing(e)) return;
+                            e.preventDefault();
+                            handleContentSave();
+                        }
+                    }}
                     autoFocus
                     className="w-full bg-zinc-900 border border-blue-500 rounded px-2 py-1 text-zinc-100 font-mono text-sm outline-none"
                 />
@@ -122,6 +131,8 @@ const TranscriptLine: React.FC<TranscriptLineProps> = ({
                             onChange={(e) => setRenameSpeakerValue(e.target.value)}
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
+                                    if (isImeComposing(e)) return;
+                                    e.preventDefault();
                                     setIsRenamingSpeaker(false);
                                     // Default to Single (Update Line Text directly)
                                     const newName = renameSpeakerValue.trim();
@@ -327,6 +338,8 @@ const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
                                         onChange={(e) => setHeaderNameInput(e.target.value)}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter') {
+                                                if (isImeComposing(e)) return;
+                                                e.preventDefault();
                                                 // Default to Single on Enter if no button clicked
                                                 setIsEditingHeaderName(false);
                                                 const newName = headerNameInput.trim();

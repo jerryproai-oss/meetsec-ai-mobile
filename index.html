@@ -41,6 +41,8 @@
       --color-text: 228 228 231;
       --color-icon: 113 113 122;
       /* #71717a (Zinc 500) Default */
+      --scrollbar-thumb: #71717a;
+      --scrollbar-track: rgb(var(--color-surface));
     }
 
     body {
@@ -57,21 +59,33 @@
     }
 
     /* Custom Scrollbar */
-    ::-webkit-scrollbar {
-      width: 8px;
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
 
-    ::-webkit-scrollbar-track {
-      background: rgb(var(--color-surface));
-    }
+    @supports not (scrollbar-color: auto) {
+      * {
+        scrollbar-width: auto;
+      }
 
-    ::-webkit-scrollbar-thumb {
-      background: #3f3f46;
-      border-radius: 4px;
-    }
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
 
-    ::-webkit-scrollbar-thumb:hover {
-      background: #52525b;
+      ::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+
+      ::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 4px;
+      }
+
+      ::-webkit-scrollbar-thumb:hover {
+        background: #a1a1aa;
+      }
     }
   </style>
   <script type="importmap">

@@ -73,13 +73,10 @@ export const detectCurrentLocation = (): Promise<UserLocation> => {
         let label = `緯度 ${latitude.toFixed(4)}, 經度 ${longitude.toFixed(4)}`;
 
         try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 5000);
           const resp = await fetch(
             `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=zh`,
-            { signal: controller.signal }
+            { signal: AbortSignal.timeout(5000) }
           );
-          clearTimeout(timeoutId);
 
           if (resp.ok) {
             const data = await resp.json();
