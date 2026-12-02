@@ -3,7 +3,7 @@ import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
 import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
-import { UserLocation, loadUserLocation, saveUserLocation, detectCurrentLocation } from '../utils/locationUtils';
+import { UserLocation, TAIWAN_QUICK_LOCATIONS, loadUserLocation, saveUserLocation, detectCurrentLocation, applyManualLocation } from '../utils/locationUtils';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
 import {
     MEMORY_CATEGORIES,
@@ -422,20 +422,25 @@ const ChatView: React.FC = () => {
         }
     }, [syncLocationToLiveSession]);
 
+    const applyQuickOrManualLocation = useCallback(async (locationText: string) => {
+        const trimmed = locationText.trim();
+        if (!trimmed) return;
+        setIsLocating(true);
+        setLocationError(null);
+        try {
+            const loc = await applyManualLocation(trimmed);
+            setUserLocation(loc);
+            setManualLocationInput('');
+            await syncLocationToLiveSession(loc);
+        } finally {
+            setIsLocating(false);
+        }
+    }, [syncLocationToLiveSession]);
+
     const handleSaveManualLocation = useCallback(async (e: React.FormEvent) => {
         e.preventDefault();
-        const trimmed = manualLocationInput.trim();
-        if (!trimmed) return;
-        const loc: UserLocation = {
-            label: trimmed,
-            source: 'manual',
-            updatedAt: Date.now(),
-        };
-        saveUserLocation(loc);
-        setUserLocation(loc);
-        setLocationError(null);
-        await syncLocationToLiveSession(loc);
-    }, [manualLocationInput, syncLocationToLiveSession]);
+        await applyQuickOrManualLocation(manualLocationInput);
+    }, [manualLocationInput, applyQuickOrManualLocation]);
 
     const handleClearLocation = useCallback(async () => {
         saveUserLocation(null);
@@ -1366,12 +1371,12 @@ const ChatView: React.FC = () => {
                                             : ''}
                                     </span>
                                     <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
-                                        {userLocation.source === 'gps' ? 'GPS/網路' : '手動'}
+                                        {userLocation.source === 'gps' ? 'GPS' : userLocation.source === 'ip' ? '網路定位' : '手動'}
                                     </span>
                                 </div>
-                                {userLocation.source === 'gps' && userLocation.accuracy !== undefined && userLocation.accuracy > 5000 && (
+                                {userLocation.notice && (
                                     <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed px-0.5">
-                                        ⚠️ 瀏覽器回傳誤差約 {(userLocation.accuracy / 1000).toFixed(1)} 公里（桌機無 GPS 或使用 VPN／代理／公司網路 IP 時常會偏移至機房所在地）。建議直接在下方輸入實際地區（如「桃園市桃園區」）並點「套用」。
+                                        ⚠️ {userLocation.notice}
                                     </p>
                                 )}
                             </div>
@@ -1383,7 +1388,7 @@ const ChatView: React.FC = () => {
                                 disabled={isLocating}
                                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-800 dark:text-purple-200 border border-purple-500/40 transition-colors disabled:opacity-50 shrink-0"
                             >
-                                {isLocating ? '📡 定位中...' : '📡 自動抓取目前位置'}
+                                {isLocating ? '📡 定位與校正中...' : '📡 自動抓取目前位置'}
                             </button>
                             <form onSubmit={handleSaveManualLocation} className="flex-1 flex gap-1.5">
                                 <input
@@ -1395,12 +1400,34 @@ const ChatView: React.FC = () => {
                                 />
                                 <button
                                     type="submit"
-                                    disabled={!manualLocationInput.trim()}
+                                    disabled={!manualLocationInput.trim() || isLocating}
                                     className="px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-content border border-zinc-300 dark:border-zinc-700 disabled:opacity-40 shrink-0"
                                 >
                                     套用
                                 </button>
                             </form>
+                        </div>
+                        {/* Quick region selection chips */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className="text-[11px] text-zinc-600 dark:text-zinc-400">快速選取：</span>
+                            {TAIWAN_QUICK_LOCATIONS.map((city) => {
+                                const active = userLocation?.label === city;
+                                return (
+                                    <button
+                                        key={city}
+                                        type="button"
+                                        disabled={isLocating}
+                                        onClick={() => void applyQuickOrManualLocation(city)}
+                                        className={`px-2 py-0.5 rounded-md text-[11px] border transition-colors ${
+                                            active
+                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-200 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-purple-500/50'
+                                        }`}
+                                    >
+                                        {city}
+                                    </button>
+                                );
+                            })}
                         </div>
                         {locationError && (
                             <p role="alert" className="text-xs text-red-600 dark:text-red-400">{locationError}</p>
