@@ -83,8 +83,6 @@ interface PaneMessageItem {
 interface LanguageWindowPaneProps {
     flag: string;
     langName: string;
-    roleTitle: string;
-    langCode: string;
     items: PaneMessageItem[];
     partialItem: PaneMessageItem | null;
     fontSizeClass: string;
@@ -93,14 +91,12 @@ interface LanguageWindowPaneProps {
     onCopy: (text: string) => void;
     accentTone: 'blue' | 'emerald';
     isFlipped?: boolean;
-    onToggleFlip?: () => void;
     containerClassName?: string;
 }
 
 const LanguageWindowPane: React.FC<LanguageWindowPaneProps> = ({
     flag,
     langName,
-    roleTitle,
     items,
     partialItem,
     fontSizeClass,
@@ -109,55 +105,38 @@ const LanguageWindowPane: React.FC<LanguageWindowPaneProps> = ({
     onCopy,
     accentTone,
     isFlipped = false,
-    onToggleFlip,
     containerClassName = '',
 }) => {
     const headerAccent =
         accentTone === 'emerald'
-            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-            : 'border-blue-500/35 bg-blue-500/10 text-blue-800 dark:text-blue-300';
+            ? 'border-emerald-500/30 bg-emerald-500/8 text-emerald-800 dark:text-emerald-300'
+            : 'border-blue-500/30 bg-blue-500/8 text-blue-800 dark:text-blue-300';
 
     return (
         <section
             aria-label={`${langName} 對話譯文視窗`}
-            className={`flex flex-col min-h-0 rounded-2xl border border-zinc-300/80 dark:border-zinc-800 bg-surface/85 backdrop-blur-sm shadow-sm overflow-hidden transition-transform duration-300 ${
+            className={`flex flex-col min-h-0 rounded-2xl border border-zinc-300/75 dark:border-zinc-800 bg-surface/85 backdrop-blur-sm shadow-sm overflow-hidden transition-transform duration-300 ${
                 isFlipped ? 'rotate-180' : ''
             } ${containerClassName}`}
         >
-            {/* Window Header */}
-            <div className={`shrink-0 px-3.5 py-2 border-b flex items-center justify-between gap-2 ${headerAccent}`}>
-                <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-base leading-none">{flag}</span>
-                    <span className="text-xs font-bold truncate">{langName}</span>
-                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-background/70 dark:bg-zinc-900/70 text-zinc-700 dark:text-zinc-300 shrink-0">
-                        {roleTitle}
+            {/* Minimal Window Header */}
+            <div className={`shrink-0 px-3 py-1.5 border-b flex items-center justify-between gap-2 ${headerAccent}`}>
+                <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm leading-none">{flag}</span>
+                    <span className="text-xs font-semibold truncate">{langName}</span>
+                </div>
+                {isFlipped && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 font-medium shrink-0">
+                        對方視角
                     </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                    {onToggleFlip && (
-                        <button
-                            type="button"
-                            onClick={onToggleFlip}
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors ${
-                                isFlipped
-                                    ? 'bg-emerald-600 text-white border-emerald-600'
-                                    : 'bg-background/80 dark:bg-zinc-900/80 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-emerald-500'
-                            }`}
-                            title="180° 旋轉此視窗以便面對面溝通"
-                        >
-                            🔄 {isFlipped ? '已翻轉' : '面對面翻轉'}
-                        </button>
-                    )}
-                </div>
+                )}
             </div>
 
             {/* Scrollable Messages */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto p-2.5 sm:p-3 space-y-2 custom-scrollbar">
                 {items.length === 0 && !partialItem ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center px-3 py-4 text-zinc-500 dark:text-zinc-400">
-                        <p className="text-xs font-medium">
-                            {langName} 對話與譯文將顯示於此
-                        </p>
+                    <div className="h-full flex items-center justify-center text-center px-3 py-4 text-zinc-500 dark:text-zinc-400">
+                        <p className="text-xs opacity-80">{langName}</p>
                     </div>
                 ) : (
                     <>
@@ -166,19 +145,24 @@ const LanguageWindowPane: React.FC<LanguageWindowPaneProps> = ({
                             return (
                                 <div
                                     key={item.id}
-                                    className={`rounded-xl px-3 py-2.5 border border-l-4 transition-all ${
+                                    className={`group rounded-xl px-3 py-2 border border-l-[3px] transition-all ${
                                         isSelfOrigin
-                                            ? 'bg-blue-500/10 dark:bg-blue-500/10 border-zinc-200 dark:border-zinc-800 border-l-blue-500'
-                                            : 'bg-emerald-500/10 dark:bg-emerald-500/10 border-zinc-200 dark:border-zinc-800 border-l-emerald-500'
+                                            ? 'bg-blue-500/8 border-zinc-200/80 dark:border-zinc-800/90 border-l-blue-500'
+                                            : 'bg-emerald-500/8 border-zinc-200/80 dark:border-zinc-800/90 border-l-emerald-500'
                                     }`}
                                 >
-                                    <div className="flex items-center justify-between gap-2 mb-1">
-                                        <span className={`text-[11px] font-semibold ${
-                                            isSelfOrigin ? 'text-blue-700 dark:text-blue-300' : 'text-emerald-700 dark:text-emerald-300'
-                                        }`}>
-                                            {item.badge}
-                                        </span>
-                                        <div className="flex items-center gap-0.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className={`text-content font-medium break-words flex-1 ${fontSizeClass}`}>
+                                            <span className={`inline-block text-[10px] font-semibold mr-1.5 px-1.5 py-0.2 rounded align-middle ${
+                                                isSelfOrigin
+                                                    ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                                    : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                            }`}>
+                                                {item.badge}
+                                            </span>
+                                            {item.text}
+                                        </p>
+                                        <div className="flex items-center gap-0.5 shrink-0 opacity-60 group-hover:opacity-100 transition-opacity pt-0.5">
                                             <button
                                                 type="button"
                                                 onClick={() => onSpeak(item.text, item.langCode)}
@@ -199,22 +183,14 @@ const LanguageWindowPane: React.FC<LanguageWindowPaneProps> = ({
                                             </button>
                                         </div>
                                     </div>
-                                    <p className={`text-content font-medium break-words ${fontSizeClass}`}>
-                                        {item.text}
-                                    </p>
                                 </div>
                             );
                         })}
 
                         {partialItem && (
-                            <div className="rounded-xl px-3 py-2.5 border border-emerald-500/45 bg-emerald-500/10 animate-pulse">
-                                <div className="flex items-center gap-1.5 mb-1">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                        {partialItem.badge}
-                                    </span>
-                                </div>
+                            <div className="rounded-xl px-3 py-2 border border-emerald-500/40 bg-emerald-500/10 animate-pulse">
                                 <p className={`text-content italic break-words ${fontSizeClass}`}>
+                                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5 align-middle" />
                                     {partialItem.text}
                                 </p>
                             </div>
@@ -267,6 +243,7 @@ const TranslatorView: React.FC = () => {
     const [layoutMode, setLayoutMode] = useState<TranslatorLayoutMode>(() => loadLayoutPreference());
     const [fontSize, setFontSize] = useState<TranslatorFontSize>(() => loadFontSizePreference());
     const [isOpponentFlipped, setIsOpponentFlipped] = useState(false);
+    const [showLiveTextInput, setShowLiveTextInput] = useState(false);
     const [history, setHistory] = useState<TranslationEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [showSettings, setShowSettings] = useState(false);
@@ -433,14 +410,14 @@ const TranslatorView: React.FC = () => {
                 aItems.push({
                     id: `${entry.id}-a`,
                     speakerOrigin: 'self',
-                    badge: '我方說（原文）',
+                    badge: '我方',
                     text: entry.source,
                     langCode: entry.sourceLangCode || sourceLang,
                 });
                 bItems.push({
                     id: `${entry.id}-b`,
                     speakerOrigin: 'self',
-                    badge: '譯給對方',
+                    badge: '我方',
                     text: entry.translated,
                     langCode: entry.targetLangCode || targetLang,
                 });
@@ -448,14 +425,14 @@ const TranslatorView: React.FC = () => {
                 aItems.push({
                     id: `${entry.id}-a`,
                     speakerOrigin: 'other',
-                    badge: '對方說（譯文）',
+                    badge: '對方',
                     text: entry.translated,
                     langCode: entry.targetLangCode || sourceLang,
                 });
                 bItems.push({
                     id: `${entry.id}-b`,
                     speakerOrigin: 'other',
-                    badge: '對方說（原文）',
+                    badge: '對方',
                     text: entry.source,
                     langCode: entry.sourceLangCode || targetLang,
                 });
@@ -997,176 +974,176 @@ const TranslatorView: React.FC = () => {
                 <div className="absolute bottom-[-10%] right-[20%] w-[400px] h-[400px] bg-cyan-600/10 rounded-full blur-[100px]"></div>
             </div>
 
-            {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md">
-                <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-3">
-                        <div className={`p-2 rounded-xl ${isConnected ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'}`}>
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
+            {/* Header: Ultra-compact during live translation; secondary tools inside Settings */}
+            <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/85 backdrop-blur-md">
+                {isConnected ? (
+                    /* Focused Live Mode Header (Single Slim Line) */
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                            <span className="text-xs sm:text-sm font-semibold text-content truncate">
+                                {getLanguageFlag(sourceLang)} {getLanguageName(sourceLang)} {isBidirectional ? '⇄' : '→'} {getLanguageFlag(targetLang)} {getLanguageName(targetLang)}
+                            </span>
                         </div>
-                        <div>
-                            <h2 className="text-base font-bold text-content">即時語音翻譯</h2>
-                            <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                                {isConnected ? '🟢 即時翻譯中 — 請對著麥克風說話' :
-                                 isConnecting ? '🟡 正在連線...' :
-                                 '🎙️ Gemini AI 即時語音翻譯'}
-                            </p>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            {layoutMode === 'split' && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsOpponentFlipped((v) => !v)}
+                                    className={`px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                                        isOpponentFlipped
+                                            ? 'bg-emerald-600 text-white border-emerald-600'
+                                            : 'bg-zinc-200/80 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-content'
+                                    }`}
+                                    title="180° 旋轉對方視窗（面對面使用）"
+                                    aria-label="180° 旋轉對方視窗"
+                                >
+                                    🔄 {isOpponentFlipped ? '已翻轉' : '翻轉'}
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setShowSettings(!showSettings)}
+                                className={`p-1.5 rounded-lg transition-colors ${showSettings ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'}`}
+                                title="翻譯設定與工具"
+                                aria-label="翻譯設定與工具"
+                            >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                            </button>
                         </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                        {/* Settings Toggle */}
-                        <button
-                            onClick={() => setShowSettings(!showSettings)}
-                            className={`p-2 rounded-lg transition-colors ${showSettings ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'}`}
-                            title="翻譯設定"
-                            aria-label="翻譯設定"
-                        >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                        </button>
-                        {history.length > 0 && (
-                            <>
-                                <button onClick={() => handleExport('word')} className="px-2.5 py-1.5 text-xs bg-blue-500/15 text-blue-700 dark:text-blue-300 rounded-lg hover:bg-blue-500/25 transition-colors border border-blue-500/30" title="匯出 Word" aria-label="匯出 Word">📄</button>
-                                <button onClick={() => handleExport('pdf')} className="px-2.5 py-1.5 text-xs bg-red-500/15 text-red-700 dark:text-red-300 rounded-lg hover:bg-red-500/25 transition-colors border border-red-500/30" title="匯出 PDF" aria-label="匯出 PDF">📕</button>
-                                <button onClick={clearHistory} className="px-2.5 py-1.5 text-xs bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-lg hover:bg-zinc-300 dark:hover:bg-zinc-700 transition-colors" title="清除紀錄" aria-label="清除翻譯紀錄">🗑️</button>
-                            </>
-                        )}
-                    </div>
-                </div>
-
-                {/* Settings Panel (Collapsible) */}
-                {showSettings && (
-                    <div className="mb-3 p-3.5 bg-background/85 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3 animate-fade-in-up">
-                        {/* Voice Selection */}
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🎙️ AI 語音角色 (30 種)</span>
-                                <span className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">目前：{selectedVoice}</span>
-                            </div>
-                            <VoicePickerGrid
-                                selectedVoice={selectedVoice}
-                                onSelect={handleSelectVoice}
-                                accent="emerald"
-                                columnsClass="grid-cols-2 sm:grid-cols-3"
-                                maxHeightClass="max-h-48"
-                            />
-                        </div>
-                        <p className="text-xs text-zinc-600 dark:text-zinc-400 pl-1">
-                            ⚠️ 切換語音需重新連線才會生效（語音翻譯模式使用 AI 語音）
-                        </p>
-
-                        {/* TTS Mode (for text translation) */}
+                ) : (
+                    /* Idle Header: Clean Title + Quick Flip + Settings + Language Pair */
+                    <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🔊 語音朗讀</span>
-                                <span className="text-xs text-zinc-600 dark:text-zinc-400">(文字翻譯)</span>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 shrink-0">
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" /></svg>
+                                </div>
+                                <div className="min-w-0">
+                                    <h2 className="text-sm sm:text-base font-bold text-content truncate">
+                                        即時語音翻譯
+                                        <span className="ml-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                            {isBidirectional ? '⇄ 雙向自動' : '→ 單向'} · {layoutMode === 'split' ? '雙視窗' : '列表'}
+                                        </span>
+                                    </h2>
+                                </div>
                             </div>
-                            <div className="flex gap-1.5">
-                                {([
-                                    { value: 'off' as TTSMode, label: '關閉', icon: '🔇' },
-                                    { value: 'target' as TTSMode, label: '單向', icon: '🔈' },
-                                    { value: 'both' as TTSMode, label: '雙向', icon: '🔊' },
-                                ]).map(opt => (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {layoutMode === 'split' && (
                                     <button
-                                        key={opt.value}
-                                        onClick={() => setTtsMode(opt.value)}
-                                        className={`px-2.5 py-1 text-xs rounded-lg border transition-all ${
-                                            ttsMode === opt.value
-                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 font-semibold'
-                                                : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400'
+                                        type="button"
+                                        onClick={() => setIsOpponentFlipped((v) => !v)}
+                                        className={`px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                                            isOpponentFlipped
+                                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                                : 'bg-zinc-200/80 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-content'
                                         }`}
+                                        title="180° 旋轉對方視窗（面對面使用）"
+                                        aria-label="180° 旋轉對方視窗"
                                     >
-                                        {opt.icon} {opt.label}
+                                        🔄 {isOpponentFlipped ? '已翻轉' : '翻轉'}
                                     </button>
-                                ))}
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setShowSettings(!showSettings)}
+                                    className={`p-2 rounded-lg transition-colors ${showSettings ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-content'}`}
+                                    title="翻譯設定與匯出"
+                                    aria-label="翻譯設定與匯出"
+                                >
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                </button>
                             </div>
                         </div>
-                        {ttsMode !== 'off' && (
-                            <p className="text-xs text-zinc-600 dark:text-zinc-400 pl-1">
-                                {ttsMode === 'target' ? '📌 文字翻譯完成後自動朗讀目標語言' : '📌 文字翻譯完成後先朗讀原文，再朗讀譯文'}
-                            </p>
-                        )}
+
+                        {/* Language Selector Pair */}
+                        <div className="flex items-center gap-2 justify-center">
+                            <select
+                                value={sourceLang}
+                                onChange={(e) => setSourceLang(e.target.value)}
+                                aria-label={isBidirectional ? '語言 A' : '來源語言'}
+                                className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-2.5 py-1.5 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
+                            >
+                                {LANGUAGES.map(l => (
+                                    <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
+                                ))}
+                            </select>
+
+                            <button
+                                type="button"
+                                onClick={swapLanguages}
+                                className="px-2.5 py-1.5 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-emerald-700 dark:text-emerald-400 transition-all border border-zinc-300 dark:border-zinc-700 shrink-0 text-sm font-bold"
+                                title="交換語言位置"
+                                aria-label="交換語言"
+                            >
+                                {isBidirectional ? '⇄' : '→'}
+                            </button>
+
+                            <select
+                                value={targetLang}
+                                onChange={(e) => setTargetLang(e.target.value)}
+                                aria-label={isBidirectional ? '語言 B' : '目標語言'}
+                                className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-2.5 py-1.5 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
+                            >
+                                {LANGUAGES.map(l => (
+                                    <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
                 )}
 
-                {/* Direction Mode & Language Selector */}
-                <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            {/* Direction Toggle */}
-                            <div className="inline-flex rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        if (!isBidirectional) {
-                                            if (isConnected) disconnectLive();
-                                            setIsBidirectional(true);
-                                        }
-                                    }}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-                                        isBidirectional
-                                            ? 'bg-emerald-600 text-white shadow-sm'
-                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
-                                    }`}
-                                >
-                                    ⇄ 雙向自動互譯
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        if (isBidirectional) {
-                                            if (isConnected) disconnectLive();
-                                            setIsBidirectional(false);
-                                        }
-                                    }}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-                                        !isBidirectional
-                                            ? 'bg-emerald-600 text-white shadow-sm'
-                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
-                                    }`}
-                                >
-                                    → 單向翻譯
-                                </button>
+                {/* Settings & Tools Drawer (Collapsible) */}
+                {showSettings && (
+                    <div className="mt-2.5 p-3.5 bg-background/95 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3 animate-fade-in-up max-h-[60vh] overflow-y-auto custom-scrollbar">
+                        {/* Mode & Layout Controls */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">翻譯方向</span>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => { if (!isBidirectional) { if (isConnected) disconnectLive(); setIsBidirectional(true); } }}
+                                        className={`py-1.5 px-2 rounded-lg text-xs font-medium border transition-all ${isBidirectional ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'}`}
+                                    >
+                                        ⇄ 雙向互譯
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => { if (isBidirectional) { if (isConnected) disconnectLive(); setIsBidirectional(false); } }}
+                                        className={`py-1.5 px-2 rounded-lg text-xs font-medium border transition-all ${!isBidirectional ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'}`}
+                                    >
+                                        → 單向固定
+                                    </button>
+                                </div>
                             </div>
 
-                            {/* Split vs List Layout Toggle */}
-                            <div className="inline-flex rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80">
-                                <button
-                                    type="button"
-                                    onClick={() => setLayoutMode('split')}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-                                        layoutMode === 'split'
-                                            ? 'bg-blue-600 text-white shadow-sm'
-                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
-                                    }`}
-                                >
-                                    🪟 雙視窗
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setLayoutMode('list')}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-                                        layoutMode === 'list'
-                                            ? 'bg-blue-600 text-white shadow-sm'
-                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
-                                    }`}
-                                >
-                                    📋 逐句對照
-                                </button>
+                            <div className="space-y-1">
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">顯示版型</span>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setLayoutMode('split')}
+                                        className={`py-1.5 px-2 rounded-lg text-xs font-medium border transition-all ${layoutMode === 'split' ? 'bg-blue-600 text-white border-blue-600' : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'}`}
+                                    >
+                                        🪟 雙視窗
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLayoutMode('list')}
+                                        className={`py-1.5 px-2 rounded-lg text-xs font-medium border transition-all ${layoutMode === 'list' ? 'bg-blue-600 text-white border-blue-600' : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'}`}
+                                    >
+                                        📋 逐句對照
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
-                        {/* Font Size + Quick Unflip Controls */}
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            {layoutMode === 'split' && isOpponentFlipped && (
-                                <button
-                                    type="button"
-                                    onClick={() => setIsOpponentFlipped(false)}
-                                    className="px-2 py-1 rounded-md text-[11px] font-medium bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border border-emerald-500/40"
-                                >
-                                    🔄 取消翻轉
-                                </button>
-                            )}
-                            <div className="inline-flex items-center rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80" title="譯文字級大小">
+                        {/* Font Size */}
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🔠 譯文字級</span>
+                            <div className="flex gap-1.5">
                                 {([
                                     { id: 'md' as TranslatorFontSize, label: '標準' },
                                     { id: 'lg' as TranslatorFontSize, label: '大字' },
@@ -1176,10 +1153,10 @@ const TranslatorView: React.FC = () => {
                                         key={sz.id}
                                         type="button"
                                         onClick={() => setFontSize(sz.id)}
-                                        className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                                        className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
                                             fontSize === sz.id
-                                                ? 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900'
-                                                : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
                                         }`}
                                     >
                                         {sz.label}
@@ -1187,61 +1164,69 @@ const TranslatorView: React.FC = () => {
                                 ))}
                             </div>
                         </div>
+
+                        {/* Voice Selection */}
+                        <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🎙️ AI 語音角色 (30 種)</span>
+                                <span className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">目前：{selectedVoice}</span>
+                            </div>
+                            <VoicePickerGrid
+                                selectedVoice={selectedVoice}
+                                onSelect={handleSelectVoice}
+                                accent="emerald"
+                                columnsClass="grid-cols-2 sm:grid-cols-3"
+                                maxHeightClass="max-h-40"
+                            />
+                        </div>
+
+                        {/* TTS Mode (for text translation) */}
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">🔊 文字翻譯朗讀</span>
+                            <div className="flex gap-1.5">
+                                {([
+                                    { value: 'off' as TTSMode, label: '關閉' },
+                                    { value: 'target' as TTSMode, label: '單向' },
+                                    { value: 'both' as TTSMode, label: '雙向' },
+                                ]).map(opt => (
+                                    <button
+                                        key={opt.value}
+                                        type="button"
+                                        onClick={() => setTtsMode(opt.value)}
+                                        className={`px-2.5 py-1 text-xs rounded-lg border transition-all ${
+                                            ttsMode === opt.value
+                                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* History Export & Clear */}
+                        {history.length > 0 && (
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 flex-wrap">
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">紀錄管理 ({history.length} 筆)</span>
+                                <div className="flex items-center gap-1.5">
+                                    <button type="button" onClick={() => handleExport('word')} className="px-2.5 py-1 text-xs bg-blue-500/15 text-blue-700 dark:text-blue-300 rounded-lg border border-blue-500/30">📄 Word</button>
+                                    <button type="button" onClick={() => handleExport('pdf')} className="px-2.5 py-1 text-xs bg-red-500/15 text-red-700 dark:text-red-300 rounded-lg border border-red-500/30">📕 PDF</button>
+                                    <button type="button" onClick={clearHistory} className="px-2.5 py-1 text-xs bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-lg">🗑️ 清除</button>
+                                </div>
+                            </div>
+                        )}
                     </div>
-
-                    <div className="flex items-center gap-2 justify-center">
-                        <select
-                            value={sourceLang}
-                            onChange={(e) => {
-                                if (isConnected) disconnectLive();
-                                setSourceLang(e.target.value);
-                            }}
-                            aria-label={isBidirectional ? '語言 A' : '來源語言'}
-                            className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
-                        >
-                            {LANGUAGES.map(l => (
-                                <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
-                            ))}
-                        </select>
-
-                        <button
-                            type="button"
-                            onClick={swapLanguages}
-                            className="px-2.5 py-2 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-emerald-700 dark:text-emerald-400 transition-all hover:scale-105 active:scale-95 border border-zinc-300 dark:border-zinc-700 shrink-0 text-sm font-bold"
-                            title="交換語言位置"
-                            aria-label="交換語言"
-                        >
-                            {isBidirectional ? '⇄' : (
-                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
-                            )}
-                        </button>
-
-                        <select
-                            value={targetLang}
-                            onChange={(e) => {
-                                if (isConnected) disconnectLive();
-                                setTargetLang(e.target.value);
-                            }}
-                            aria-label={isBidirectional ? '語言 B' : '目標語言'}
-                            className="bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm text-content focus:outline-none focus:border-emerald-500 transition-colors flex-1 min-w-0"
-                        >
-                            {LANGUAGES.map(l => (
-                                <option key={l.code} value={l.code}>{l.flag} {l.name}</option>
-                            ))}
-                        </select>
-                    </div>
-                </div>
+                )}
             </div>
 
             {/* Translation Area: Split Dual-Window OR Unified List */}
             {layoutMode === 'split' ? (
-                <div className="flex-1 min-h-0 px-3 sm:px-6 py-3 grid grid-cols-1 grid-rows-2 md:grid-rows-1 md:grid-cols-2 gap-3 z-10 overflow-hidden">
+                <div className="flex-1 min-h-0 px-3 sm:px-6 py-2.5 grid grid-cols-1 grid-rows-2 md:grid-rows-1 md:grid-cols-2 gap-2.5 sm:gap-3 z-10 overflow-hidden">
                     {/* Window A (Source/User Language — Bottom on Mobile, Left on PC/Tablet) */}
                     <LanguageWindowPane
                         flag={getLanguageFlag(sourceLang)}
                         langName={getLanguageName(sourceLang)}
-                        roleTitle={isBidirectional ? '我方視窗' : '來源語言'}
-                        langCode={sourceLang}
                         items={paneAItems}
                         partialItem={partialPaneA}
                         fontSizeClass={fontSizeClass}
@@ -1256,8 +1241,6 @@ const TranslatorView: React.FC = () => {
                     <LanguageWindowPane
                         flag={getLanguageFlag(targetLang)}
                         langName={getLanguageName(targetLang)}
-                        roleTitle={isBidirectional ? '對方視窗' : '目標語言'}
-                        langCode={targetLang}
                         items={paneBItems}
                         partialItem={partialPaneB}
                         fontSizeClass={fontSizeClass}
@@ -1266,7 +1249,6 @@ const TranslatorView: React.FC = () => {
                         onCopy={copyToClipboard}
                         accentTone="emerald"
                         isFlipped={isOpponentFlipped}
-                        onToggleFlip={() => setIsOpponentFlipped((v) => !v)}
                         containerClassName="order-1 md:order-2"
                     />
                 </div>
@@ -1367,73 +1349,105 @@ const TranslatorView: React.FC = () => {
                 </div>
             )}
 
-            {/* Bottom Control Bar */}
-            <form onSubmit={handleTextSubmit} className="shrink-0 px-4 sm:px-6 py-3 pb-8 md:py-3 border-t border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/90 backdrop-blur-md">
-                {/* Status Bar when connected */}
-                {isConnected && (
-                    <div className="mb-2 flex items-center justify-between bg-emerald-500/15 border border-emerald-500/35 rounded-xl px-3 py-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0"></div>
-                            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300 truncate">
-                                {isBidirectional
-                                    ? `雙向自動互譯中 · ${getLanguageName(sourceLang)} ⇄ ${getLanguageName(targetLang)}（防回音開啟）`
-                                    : `即時語音翻譯中 · ${getLanguageName(sourceLang)} → ${getLanguageName(targetLang)}`}
-                            </span>
+            {/* Bottom Control Bar: Clean single-row focus during live voice */}
+            <form onSubmit={handleTextSubmit} className="shrink-0 px-3 sm:px-6 py-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:py-3 border-t border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/90 backdrop-blur-md space-y-2">
+                {isConnected ? (
+                    <>
+                        {showLiveTextInput && (
+                            <div className="relative flex items-center animate-fade-in-up">
+                                <input
+                                    type="text"
+                                    value={inputText}
+                                    onChange={(e) => setInputText(e.target.value)}
+                                    placeholder="輸入文字翻譯..."
+                                    disabled={isTranslating}
+                                    className="w-full bg-background dark:bg-zinc-900 border border-emerald-500/40 rounded-xl pl-3.5 pr-11 py-2 focus:outline-none focus:border-emerald-500 text-sm text-content placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={!inputText.trim() || isTranslating}
+                                    aria-label="傳送翻譯文字"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 disabled:opacity-40"
+                                >
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                                </button>
+                            </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+                                <span className="text-xs sm:text-sm font-medium text-emerald-800 dark:text-emerald-300 truncate">
+                                    {isBidirectional ? '雙向互譯收音中' : '即時翻譯收音中'}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowLiveTextInput((v) => !v)}
+                                    className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                                        showLiveTextInput
+                                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-200'
+                                            : 'bg-background dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                                    }`}
+                                    title="顯示或隱藏文字輸入框"
+                                    aria-label="切換文字輸入框"
+                                >
+                                    ⌨️ 文字
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={disconnectLive}
+                                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-red-600 hover:bg-red-500 text-white shadow-sm transition-colors whitespace-nowrap"
+                                >
+                                    ⏹ 結束翻譯
+                                </button>
+                            </div>
                         </div>
+                    </>
+                ) : (
+                    <div className="relative flex items-center gap-2">
                         <button
                             type="button"
-                            onClick={disconnectLive}
-                            className="text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 transition-colors px-2.5 py-0.5 rounded-md bg-surface dark:bg-zinc-800/70 border border-zinc-300 dark:border-zinc-700"
+                            onClick={toggleConnection}
+                            disabled={isTranslating || isConnecting}
+                            aria-label={isConnecting ? '正在連線' : '開始語音翻譯'}
+                            className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 transition-all whitespace-nowrap shadow-sm ${
+                                isConnecting
+                                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40'
+                                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            }`}
                         >
-                            停止
+                            {isConnecting ? (
+                                <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                            ) : (
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+                            )}
+                            <span>{isConnecting ? '連線中...' : '語音翻譯'}</span>
                         </button>
+                        <div className="relative flex-1 min-w-0">
+                            <input
+                                type="text"
+                                value={inputText}
+                                onChange={(e) => setInputText(e.target.value)}
+                                placeholder="或輸入文字翻譯..."
+                                disabled={isTranslating || isConnecting}
+                                className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl pl-3.5 pr-10 py-2.5 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-sm disabled:opacity-50 text-sm text-content placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
+                            />
+                            <button
+                                type="submit"
+                                disabled={!inputText.trim() || isTranslating || isConnecting}
+                                aria-label="傳送翻譯文字"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                                {isTranslating ? (
+                                    <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                ) : (
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                                )}
+                            </button>
+                        </div>
                     </div>
                 )}
-                <div className="relative flex items-center">
-                    {/* Mic / Live Toggle Button */}
-                    <button
-                        type="button"
-                        onClick={toggleConnection}
-                        disabled={isTranslating}
-                        aria-label={isConnected ? '停止語音翻譯' : '開始語音翻譯'}
-                        className={`absolute left-3 top-1/2 -translate-y-1/2 p-1.5 rounded-full transition-all z-10 ${
-                            isConnected
-                                ? 'text-red-500 hover:bg-red-500/10 animate-pulse'
-                                : isConnecting
-                                    ? 'text-amber-500 animate-pulse'
-                                    : 'text-zinc-600 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
-                        }`}
-                        title={isConnected ? '停止語音翻譯' : '開始語音翻譯'}
-                    >
-                        {isConnecting ? (
-                            <svg className="animate-spin w-5 h-5" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                        ) : isConnected ? (
-                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 2.34 9 4v6c0 1.66 1.34 3 3 3z" /><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z" /></svg>
-                        ) : (
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-                        )}
-                    </button>
-                    <input
-                        type="text"
-                        value={inputText}
-                        onChange={(e) => setInputText(e.target.value)}
-                        placeholder={isConnected ? '語音翻譯中，也可輸入文字...' : isConnecting ? '正在連線...' : '輸入文字翻譯，或按左側🎙️語音翻譯'}
-                        disabled={isTranslating || isConnecting}
-                        className={`w-full bg-background dark:bg-zinc-900 border ${isConnected ? 'border-emerald-500/50 shadow-[0_0_10px_rgba(16,185,129,0.2)]' : 'border-zinc-300 dark:border-zinc-700'} rounded-xl pl-12 pr-12 py-3 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-sm disabled:opacity-50 text-sm text-content placeholder:text-zinc-500 dark:placeholder:text-zinc-400`}
-                    />
-                    <button
-                        type="submit"
-                        disabled={!inputText.trim() || isTranslating || isConnecting}
-                        aria-label="傳送翻譯文字"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        {isTranslating ? (
-                            <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                        ) : (
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
-                        )}
-                    </button>
-                </div>
             </form>
         </div>
     );
