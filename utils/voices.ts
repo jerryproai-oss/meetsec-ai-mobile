@@ -101,6 +101,7 @@ export const XIAOJIAREN_PERSONAS: PersonaPreset[] = [
 
 const CHAT_VOICE_CONFIG_KEY = 'xiaojiaren_voice_persona_v1';
 const TRANSLATOR_VOICE_KEY = 'meetsec_translator_voice_v1';
+const COOKING_GUARD_VOICE_KEY = 'meetsec_cooking_guard_voice_v1';
 
 export interface XiaoJiaRenVoiceConfig {
     voiceName: string;
@@ -157,6 +158,28 @@ export function loadTranslatorVoice(fallback = 'Kore'): string {
 export function saveTranslatorVoice(voiceName: string): void {
     try {
         localStorage.setItem(TRANSLATOR_VOICE_KEY, voiceName);
+    } catch {
+        // Ignore
+    }
+}
+
+export function loadCookingGuardVoice(): string {
+    try {
+        const saved = localStorage.getItem(COOKING_GUARD_VOICE_KEY);
+        if (saved && findVoiceOption(saved)) return saved;
+    } catch {
+        // Ignore
+    }
+    return '';
+}
+
+export function saveCookingGuardVoice(voiceName: string): void {
+    try {
+        if (!voiceName) {
+            localStorage.removeItem(COOKING_GUARD_VOICE_KEY);
+        } else {
+            localStorage.setItem(COOKING_GUARD_VOICE_KEY, voiceName);
+        }
     } catch {
         // Ignore
     }

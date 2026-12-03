@@ -8,7 +8,7 @@ import { loadFamilyMemory } from '../utils/familyMemory';
 import { getLiveModelCandidates, parseApiKeys } from '../utils/liveHelpers';
 import { getActiveMicOwners, setBackgroundMicHold, subscribeMicLeases } from '../utils/micCoordinator';
 import { getCachedVoicePcm, setCachedVoicePcm } from '../utils/voiceAudioCache';
-import { findVoiceOption, loadXiaoJiaRenVoiceConfig, XIAOJIAREN_PERSONAS } from '../utils/voices';
+import { findVoiceOption, loadCookingGuardVoice, loadXiaoJiaRenVoiceConfig, saveCookingGuardVoice, XIAOJIAREN_PERSONAS } from '../utils/voices';
 import { playThsrDepartureChime } from '../utils/thsrChime';
 import RecordingDimOverlay from '../components/RecordingDimOverlay';
 
@@ -441,6 +441,9 @@ interface CookingGuardContextValue {
     voiceSupported: boolean;
     enableVoiceDismiss: boolean;
     savePreferredVoiceDismiss: (enabled: boolean) => void;
+    selectedVoiceName: string;
+    effectiveVoiceName: string;
+    saveSelectedVoiceName: (voiceName: string) => void;
     isRunning: boolean;
     remainingSeconds: number;
     elapsedSeconds: number;
@@ -489,6 +492,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const [enableVoiceDismiss, setEnableVoiceDismiss] = useState<boolean>(
         () => loadPreferredVoiceDismiss() && getSpeechRecognitionConstructor() !== null
     );
+    const [selectedVoiceName, setSelectedVoiceName] = useState<string>(() => loadCookingGuardVoice());
 
     const [isRunning, setIsRunning] = useState(false);
     const [remainingSeconds, setRemainingSeconds] = useState(0);
@@ -508,9 +512,11 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const enableVoiceDismissRef = useRef(enableVoiceDismiss);
     const isExternalMicBusyRef = useRef(isExternalMicBusy);
     const alarmReasonRef = useRef<AlarmReason>(null);
+    const selectedVoiceNameRef = useRef(selectedVoiceName);
     isRunningRef.current = isRunning;
     enableVoiceDismissRef.current = enableVoiceDismiss;
     alarmReasonRef.current = alarmReason;
+    selectedVoiceNameRef.current = selectedVoiceName;
 
     const startedAtRef = useRef<number>(0);
     const endAtRef = useRef<number>(0);
@@ -559,6 +565,14 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             // Ignore
         }
     };
+
+    const saveSelectedVoiceName = (voiceName: string) => {
+        setSelectedVoiceName(voiceName);
+        saveCookingGuardVoice(voiceName);
+        setPreviewVoiceNotice('');
+    };
+
+    const effectiveVoiceName = selectedVoiceName || loadXiaoJiaRenVoiceConfig().voiceName;
 
     const savePreferredVoiceDismiss = (enabled: boolean) => {
         setEnableVoiceDismiss(enabled);
@@ -820,8 +834,9 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         fromCacheOnly: boolean;
     }> => {
         const voiceCfg = loadXiaoJiaRenVoiceConfig();
-        const voiceOption = findVoiceOption(voiceCfg.voiceName);
-        const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : voiceCfg.voiceName;
+        const activeVoiceName = selectedVoiceNameRef.current || voiceCfg.voiceName;
+        const voiceOption = findVoiceOption(activeVoiceName);
+        const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : activeVoiceName;
         const personaPreset = XIAOJIAREN_PERSONAS.find((p) => p.id === voiceCfg.personaId);
         const personaHint = [personaPreset?.promptDirective, voiceCfg.customStyleNote].filter(Boolean).join(' ');
 
@@ -834,7 +849,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const cachedEntries = await Promise.all(
             items.map(async (item) => ({
                 item,
-                cached: await getCachedVoicePcm(`${voiceCfg.voiceName}::${item.text}`),
+                cached: await getCachedVoicePcm(`${activeVoiceName}::${item.text}`),
             }))
         );
         if (isCancelled()) {
@@ -854,7 +869,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             pcmByKey.set(key, pcm);
             const text = itemTextByKey.get(key);
             if (text) {
-                void setCachedVoicePcm(`${voiceCfg.voiceName}::${text}`, pcm);
+                void setCachedVoicePcm(`${activeVoiceName}::${text}`, pcm);
             }
             onClipReady?.(key, pcm);
         };
@@ -876,7 +891,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 const batchRes = await synthesizeBatchWithXiaoJiaRenLive({
                     apiKey: key,
                     modelName,
-                    voiceName: voiceCfg.voiceName,
+                    voiceName: activeVoiceName,
                     personaHint,
                     items: [...missingItems],
                     isCancelled,
@@ -929,7 +944,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                                     temperature: 0.4,
                                     speechConfig: {
                                         voiceConfig: {
-                                            prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName },
+                                            prebuiltVoiceConfig: { voiceName: activeVoiceName },
                                         },
                                     },
                                 },
@@ -1529,6 +1544,9 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 voiceSupported,
                 enableVoiceDismiss,
                 savePreferredVoiceDismiss,
+                selectedVoiceName,
+                effectiveVoiceName,
+                saveSelectedVoiceName,
                 isRunning,
                 remainingSeconds,
                 elapsedSeconds,

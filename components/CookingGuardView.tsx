@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../contexts/AppContext';
 import {
     COOK_TASK_PRESETS,
@@ -6,9 +6,12 @@ import {
     MOVEMENT_DISTANCE_OPTIONS,
     useCookingGuard,
 } from '../contexts/CookingGuardContext';
+import { findVoiceOption } from '../utils/voices';
+import VoicePickerGrid from './VoicePickerGrid';
 
 const CookingGuardView: React.FC = () => {
     const { settings, updateSettings } = useApp();
+    const [showVoicePicker, setShowVoicePicker] = useState(false);
     const {
         selectedTaskId,
         setSelectedTaskId,
@@ -26,6 +29,9 @@ const CookingGuardView: React.FC = () => {
         voiceSupported,
         enableVoiceDismiss,
         savePreferredVoiceDismiss,
+        selectedVoiceName,
+        effectiveVoiceName,
+        saveSelectedVoiceName,
         isRunning,
         remainingSeconds,
         elapsedSeconds,
@@ -44,6 +50,10 @@ const CookingGuardView: React.FC = () => {
     } = useCookingGuard();
 
     const dimDelay = settings.autoDimDelay ?? 10;
+    const activeVoiceOption = findVoiceOption(effectiveVoiceName);
+    const activeVoiceText = activeVoiceOption
+        ? `${activeVoiceOption.label}（${activeVoiceOption.gender}・${activeVoiceOption.style}）`
+        : effectiveVoiceName;
     const totalPlannedSeconds = Math.max(60, targetMinutes * 60);
     const progressPercent = isRunning
         ? Math.min(100, Math.max(0, Math.round((remainingSeconds / totalPlannedSeconds) * 100)))
@@ -152,6 +162,23 @@ const CookingGuardView: React.FC = () => {
                                     />
                                     <span className="text-xs text-zinc-500">分鐘（1～180）</span>
                                 </div>
+                            </div>
+
+                            {/* Reminder Voice Selector */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800/80">
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                    <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400 shrink-0">🗣️ 提醒人聲</span>
+                                    <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 truncate">
+                                        {selectedVoiceName ? activeVoiceText : `跟隨小家人・${activeVoiceText}`}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowVoicePicker(true)}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-200 text-xs font-semibold transition-colors shrink-0"
+                                >
+                                    更換人聲 (30款) ▾
+                                </button>
                             </div>
 
                             {/* OLED Auto-Dim Selector */}
@@ -432,6 +459,89 @@ const CookingGuardView: React.FC = () => {
                     瀏覽器鎖屏或切換其他 App 可能暫停計時與 GPS（應用內切換頁籤不受影響）；瓦斯安全務必以<strong>爐具自動熄火裝置／實體定時器或系統時鐘</strong>為主。
                 </span>
             </div>
+
+            {/* 30-Voice Picker Modal for Cooking Guard */}
+            {showVoicePicker && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="選擇看火守護提醒人聲"
+                    className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+                    onClick={() => setShowVoicePicker(false)}
+                >
+                    <div
+                        className="w-full max-w-lg bg-surface border border-zinc-200 dark:border-zinc-700 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-3.5"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+                            <div>
+                                <h3 className="text-sm sm:text-base font-bold text-content flex items-center gap-1.5">
+                                    <span>🗣️</span>
+                                    <span>選擇「看火守護」提醒人聲</span>
+                                </h3>
+                                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                                    目前使用：{activeVoiceText}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowVoicePicker(false)}
+                                aria-label="關閉"
+                                className="p-1.5 rounded-lg text-zinc-500 hover:text-content hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 bg-background/70 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2">
+                            <span className="text-xs text-zinc-600 dark:text-zinc-300">
+                                {selectedVoiceName ? '已為看火守護指定專屬聲線' : '目前跟隨「小家人」設定的聲線'}
+                            </span>
+                            {selectedVoiceName && (
+                                <button
+                                    type="button"
+                                    onClick={() => saveSelectedVoiceName('')}
+                                    className="px-2.5 py-1 rounded-md bg-zinc-200 dark:bg-zinc-800 hover:bg-amber-500/20 text-xs font-medium text-content transition-colors"
+                                >
+                                    🔗 改回跟隨小家人
+                                </button>
+                            )}
+                        </div>
+
+                        <VoicePickerGrid
+                            selectedVoice={effectiveVoiceName}
+                            onSelect={(voiceName) => saveSelectedVoiceName(voiceName)}
+                            accent="amber"
+                            columnsClass="grid-cols-2 sm:grid-cols-3"
+                            maxHeightClass="max-h-60"
+                        />
+
+                        {previewVoiceNotice && (
+                            <div className="text-xs px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200">
+                                {previewVoiceNotice}
+                            </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <button
+                                type="button"
+                                onClick={handlePreviewXiaoJiaRenVoice}
+                                disabled={isTestingVoice}
+                                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-200 text-xs font-semibold transition-colors disabled:opacity-60"
+                            >
+                                {isTestingVoice ? '⏳ 試聽載入中...' : '🔊 試聽此人聲'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowVoicePicker(false)}
+                                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-sm transition-colors"
+                            >
+                                完成
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

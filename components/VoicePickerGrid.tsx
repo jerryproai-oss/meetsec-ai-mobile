@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { GEMINI_VOICES, GeminiVoiceOption } from '../utils/voices';
 
 type VoiceFilter = 'featured' | 'all' | '女聲' | '男聲';
-type AccentTheme = 'primary' | 'purple' | 'emerald';
+type AccentTheme = 'primary' | 'purple' | 'emerald' | 'amber';
 
 interface VoicePickerGridProps {
     selectedVoice: string;
@@ -25,6 +25,10 @@ const ACCENT_STYLES: Record<AccentTheme, { activeItem: string; activeTab: string
     emerald: {
         activeItem: 'bg-emerald-500/20 border-emerald-500/60 text-emerald-900 dark:text-emerald-200 font-semibold',
         activeTab: 'bg-emerald-600 text-white border-emerald-600',
+    },
+    amber: {
+        activeItem: 'bg-amber-500/20 border-amber-500/60 text-amber-900 dark:text-amber-200 font-semibold',
+        activeTab: 'bg-amber-600 text-white border-amber-600',
     },
 };
 
