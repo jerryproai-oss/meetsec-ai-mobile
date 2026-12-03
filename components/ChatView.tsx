@@ -24,6 +24,7 @@ import { ConnectionState, KnowledgeProfile } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { acquireMicLeaseReady, useMicLease } from '../utils/micCoordinator';
 import VoicePickerGrid from './VoicePickerGrid';
+import MicWaveformBar from './MicWaveformBar';
 import {
     XIAOJIAREN_PERSONAS,
     XiaoJiaRenVoiceConfig,
@@ -200,6 +201,10 @@ const ChatView: React.FC = () => {
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
     const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
     const silentSinkRef = useRef<GainNode | null>(null);
+    const analyserRef = useRef<AnalyserNode | null>(null);
+    const [micAnalyser, setMicAnalyser] = useState<AnalyserNode | null>(null);
+    const micPassingRef = useRef(false);
+    const voiceHangoverUntilRef = useRef(0);
     const nextStartTimeRef = useRef(0);
     const audioSourcesRef = useRef(new Set<AudioBufferSourceNode>());
 
@@ -676,8 +681,16 @@ const ChatView: React.FC = () => {
         try { sourceNodeRef.current?.disconnect(); } catch {}
         try { scriptProcessorRef.current?.disconnect(); } catch {}
         try { silentSinkRef.current?.disconnect(); } catch {}
+        try { analyserRef.current?.disconnect(); } catch {}
 
         sourceNodeRef.current = audioContextRef.current.createMediaStreamSource(stream);
+        const analyser = audioContextRef.current.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.72;
+        sourceNodeRef.current.connect(analyser);
+        analyserRef.current = analyser;
+        setMicAnalyser(analyser);
+
         scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(4096, 1, 1);
 
         scriptProcessorRef.current.onaudioprocess = (e) => {
@@ -687,23 +700,24 @@ const ChatView: React.FC = () => {
             const inputSampleRate = audioContextRef.current?.sampleRate || 16000;
             const downsampledData = downsampleBuffer(inputData, inputSampleRate, 16000);
 
-            // Noise gate — raise threshold significantly while model is speaking
-            // to prevent ambient noise / external voices from interrupting the reply
+            // Smooth hangover noise gate — gentle lift during AI playback since browser AEC handles echo
             let sum = 0;
             for (let i = 0; i < downsampledData.length; i++) {
                 sum += downsampledData[i] * downsampledData[i];
             }
             const rms = Math.sqrt(sum / downsampledData.length);
             const baseThreshold = settings.noiseThreshold ?? 0.002;
-            // When model is speaking, require ~10x louder audio to pass through
-            // This prevents background noise triggering interruptions
-            // while still allowing deliberate user speech to break through
-            const threshold = modelSpeakingRef.current ? Math.max(baseThreshold * 10, 0.06) : baseThreshold;
-
-            let processedData = downsampledData;
-            if (rms < threshold) {
-                processedData = new Float32Array(downsampledData.length);
+            const threshold = modelSpeakingRef.current ? Math.max(baseThreshold * 2.5, 0.012) : baseThreshold;
+            const nowMs = Date.now();
+            if (rms >= threshold) {
+                voiceHangoverUntilRef.current = nowMs + 450;
             }
+            const shouldPassVoice = rms >= threshold || nowMs < voiceHangoverUntilRef.current;
+            micPassingRef.current = shouldPassVoice;
+
+            const processedData = shouldPassVoice
+                ? downsampledData
+                : new Float32Array(downsampledData.length);
 
             const pcmBlob = createPcmBlob(processedData);
             sessionPromise.then((session) => {
@@ -782,32 +796,21 @@ const ChatView: React.FC = () => {
 
         // Turn complete — finalize messages
         if (message.serverContent?.turnComplete) {
-            // Model finished its turn — allow normal mic sensitivity again
-            modelSpeakingRef.current = false;
-            if (currentInputRef.current.trim()) {
-                setMessages(prev => {
-                    const last = prev[prev.length - 1];
-                    if (last && last.role === 'user' && last.isPartial) {
-                        return [...prev.slice(0, -1), { ...last, isPartial: false }];
-                    }
-                    return prev;
-                });
-            }
-            if (currentOutputRef.current.trim()) {
-                setMessages(prev => {
-                    const last = prev[prev.length - 1];
-                    if (last && last.role === 'ai' && last.isPartial) {
-                        return [...prev.slice(0, -1), { ...last, isPartial: false }];
-                    }
-                    return prev;
-                });
-            }
+            // Keep speaking state aligned with remaining queued playback buffers
+            modelSpeakingRef.current = audioSourcesRef.current.size > 0;
+            setMessages(prev =>
+                prev.map((m, idx) =>
+                    idx >= prev.length - 2 && m.isPartial
+                        ? { ...m, isPartial: false }
+                        : m
+                )
+            );
             currentInputRef.current = '';
             currentOutputRef.current = '';
         }
 
         // Play audio
-        const base64Audio = message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
+        const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
         if (base64Audio && audioContextRef.current) {
             const ctx = audioContextRef.current;
             nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
@@ -878,6 +881,7 @@ const ChatView: React.FC = () => {
         sourceNodeRef.current?.disconnect();
         scriptProcessorRef.current?.disconnect();
         silentSinkRef.current?.disconnect();
+        analyserRef.current?.disconnect();
         audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
         audioSourcesRef.current.clear();
         if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
@@ -888,9 +892,13 @@ const ChatView: React.FC = () => {
         sourceNodeRef.current = null;
         scriptProcessorRef.current = null;
         silentSinkRef.current = null;
+        analyserRef.current = null;
+        setMicAnalyser(null);
         audioContextRef.current = null;
         nextStartTimeRef.current = 0;
         modelSpeakingRef.current = false;
+        micPassingRef.current = false;
+        voiceHangoverUntilRef.current = 0;
     }, []);
 
     const disconnectLive = useCallback((skipExtract = false) => {
@@ -1699,8 +1707,15 @@ const ChatView: React.FC = () => {
 
             {/* Bottom Control Area */}
             <div className="shrink-0 z-10 bg-surface/90 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800/70">
+                <MicWaveformBar
+                    analyser={micAnalyser}
+                    isActive={isConnected}
+                    micPassingRef={micPassingRef}
+                    accent="purple"
+                />
+
                 {/* Large Mic Button */}
-                <div className="flex justify-center py-4 pb-2">
+                <div className={`flex justify-center ${isConnected ? 'py-2.5 pb-1.5' : 'py-4 pb-2'}`}>
                     <button
                         onClick={toggleConnection}
                         aria-label={isConnected ? '結束語音對話' : isConnecting ? '連線中' : '開始語音對話'}

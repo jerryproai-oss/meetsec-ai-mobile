@@ -1,4 +1,5 @@
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
+import { parseGeminiKeys } from './geminiRetry';
 
 export const LIVE_MODEL_FALLBACKS = [
   'gemini-3.8-live',
@@ -6,13 +7,7 @@ export const LIVE_MODEL_FALLBACKS = [
   'gemini-2.5-flash-native-audio-preview-12-2025',
 ];
 
-export const parseApiKeys = (raw?: string): string[] => {
-  if (!raw) return [];
-  return raw
-    .split(/[,;\n]+/)
-    .map((k) => k.trim())
-    .filter((k) => k.length > 0);
-};
+export const parseApiKeys = (raw?: string): string[] => parseGeminiKeys(raw);
 
 export const getLiveModelCandidates = (preferredModel?: string): string[] => {
   const first = preferredModel || 'gemini-3.8-live';
@@ -134,33 +129,41 @@ export const testGeminiLiveConnection = async (
     return { success: false, message: '請先輸入 Gemini API Key' };
   }
 
-  const firstKey = keys[0];
-  const primaryResult = await probeSingleLiveConnection(firstKey, preferredModel);
-  if (primaryResult.ok) {
-    return {
-      success: true,
-      workingModel: preferredModel,
-      message: `Live API 連線成功！(${preferredModel})`,
-    };
+  let lastFailureReason = '連線失敗';
+
+  for (let kIdx = 0; kIdx < keys.length; kIdx++) {
+    const key = keys[kIdx];
+    const keyTag = keys.length > 1 ? `Key #${kIdx + 1} (...${key.slice(-4)}) ` : '';
+    const primaryResult = await probeSingleLiveConnection(key, preferredModel);
+    if (primaryResult.ok) {
+      return {
+        success: true,
+        workingModel: preferredModel,
+        message: `Live API 連線成功！${keyTag}(${preferredModel})`,
+      };
+    }
+    lastFailureReason = 'reason' in primaryResult ? primaryResult.reason : '連線失敗';
   }
 
-  const failureReason = 'reason' in primaryResult ? primaryResult.reason : '連線失敗';
-
-  // Probe fallback Live models to inform the user if an alternative is available
-  for (const fallback of LIVE_MODEL_FALLBACKS) {
-    if (fallback === preferredModel) continue;
-    const res = await probeSingleLiveConnection(firstKey, fallback);
-    if (res.ok) {
-      return {
-        success: false,
-        workingModel: fallback,
-        message: `${preferredModel} 無法使用 (${failureReason})；但備援模型 ${fallback} 可正常連線，建議切換使用。`,
-      };
+  // Probe fallback Live models across keys to inform the user if an alternative is available
+  for (let kIdx = 0; kIdx < keys.length; kIdx++) {
+    const key = keys[kIdx];
+    const keyTag = keys.length > 1 ? `Key #${kIdx + 1} (...${key.slice(-4)}) ` : '';
+    for (const fallback of LIVE_MODEL_FALLBACKS) {
+      if (fallback === preferredModel) continue;
+      const res = await probeSingleLiveConnection(key, fallback);
+      if (res.ok) {
+        return {
+          success: false,
+          workingModel: fallback,
+          message: `${preferredModel} 無法使用 (${lastFailureReason})；但備援 ${keyTag}${fallback} 可正常連線，建議切換使用。`,
+        };
+      }
     }
   }
 
   return {
     success: false,
-    message: `Live API (${preferredModel}) 連線失敗：${failureReason}`,
+    message: `Live API (${preferredModel}) 在 ${keys.length} 組 Key 上皆連線失敗：${lastFailureReason}`,
   };
 };

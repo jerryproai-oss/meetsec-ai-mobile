@@ -55,6 +55,7 @@ export class GeminiLiveService {
   private lastCloseReason = '';
   private lastCloseCode: number | undefined = undefined;
   private connectionGen = 0;
+  private voiceHangoverUntil = 0;
 
   private currentInputTranscription = '';
   private currentOutputTranscription = '';
@@ -402,11 +403,15 @@ export class GeminiLiveService {
       }
       const rms = Math.sqrt(sum / downsampledData.length);
 
-      // Use dynamic threshold from options, default to 0.002 if not set
+      // Use dynamic threshold from options, default to 0.002 if not set, with 450ms hangover
       const threshold = this.currentOptions?.noiseThreshold !== undefined ? this.currentOptions.noiseThreshold : 0.002;
+      const nowMs = Date.now();
+      if (!this.isMuted && rms >= threshold) {
+        this.voiceHangoverUntil = nowMs + 450;
+      }
 
       let processedData = downsampledData;
-      if (this.isMuted || rms < threshold) {
+      if (this.isMuted || (rms < threshold && nowMs >= this.voiceHangoverUntil)) {
         processedData = new Float32Array(downsampledData.length); // Silence
       }
 
@@ -480,7 +485,7 @@ export class GeminiLiveService {
       this.currentOutputTranscription = '';
     }
 
-    const base64Audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+    const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
     if (base64Audio) {
       options.onAudioData(0.5);
       this.nextStartTime = Math.max(this.nextStartTime, this.audioContext.currentTime);
@@ -662,4 +667,43 @@ export const testGeminiConnection = async (apiKey: string, modelName: string): P
   } catch (error: any) {
     return { success: false, message: error.message || "連線測試失敗" };
   }
+};
+
+export const testGeminiAllKeysConnection = async (rawKeys: string, modelName: string): Promise<{ success: boolean; message: string }> => {
+  const keys = parseApiKeys(rawKeys);
+  if (keys.length === 0) {
+    return { success: false, message: "請先輸入 Gemini API Key" };
+  }
+  if (keys.length === 1) {
+    return testGeminiConnection(keys[0], modelName);
+  }
+
+  const results = await Promise.all(
+    keys.map(async (k, idx) => {
+      const res = await testGeminiConnection(k, modelName);
+      return { idx: idx + 1, tail: k.slice(-4), ...res };
+    })
+  );
+
+  const okList = results.filter((r) => r.success);
+  if (okList.length === keys.length) {
+    return {
+      success: true,
+      message: `連線成功！全部 ${keys.length} 組 Key 皆可正常使用 (${modelName})`,
+    };
+  }
+  if (okList.length > 0) {
+    const failedSummary = results
+      .filter((r) => !r.success)
+      .map((r) => `Key #${r.idx}(...${r.tail}): ${r.message}`)
+      .join('；');
+    return {
+      success: true,
+      message: `${okList.length}/${keys.length} 組 Key 可用（正常：${okList.map((r) => `#${r.idx}`).join(', ')}）；其餘：${failedSummary}`,
+    };
+  }
+  return {
+    success: false,
+    message: `全部 ${keys.length} 組 Key 測試失敗：${results.map((r) => `Key #${r.idx}(...${r.tail}) ${r.message}`).join('；')}`,
+  };
 };

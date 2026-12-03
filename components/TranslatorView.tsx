@@ -9,6 +9,7 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { acquireMicLeaseReady, useMicLease } from '../utils/micCoordinator';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
 import VoicePickerGrid from './VoicePickerGrid';
+import MicWaveformBar from './MicWaveformBar';
 import { loadTranslatorVoice, saveTranslatorVoice } from '../utils/voices';
 
 interface TranslationEntry {
@@ -289,6 +290,10 @@ const TranslatorView: React.FC = () => {
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
     const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
     const silentSinkRef = useRef<GainNode | null>(null);
+    const analyserRef = useRef<AnalyserNode | null>(null);
+    const [micAnalyser, setMicAnalyser] = useState<AnalyserNode | null>(null);
+    const micPassingRef = useRef(false);
+    const voiceHangoverUntilRef = useRef(0);
     const nextStartTimeRef = useRef(0);
     const audioSourcesRef = useRef(new Set<AudioBufferSourceNode>());
 
@@ -741,8 +746,16 @@ const TranslatorView: React.FC = () => {
         try { sourceNodeRef.current?.disconnect(); } catch {}
         try { scriptProcessorRef.current?.disconnect(); } catch {}
         try { silentSinkRef.current?.disconnect(); } catch {}
+        try { analyserRef.current?.disconnect(); } catch {}
 
         sourceNodeRef.current = audioContextRef.current.createMediaStreamSource(stream);
+        const analyser = audioContextRef.current.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.72;
+        sourceNodeRef.current.connect(analyser);
+        analyserRef.current = analyser;
+        setMicAnalyser(analyser);
+
         scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(4096, 1, 1);
 
         scriptProcessorRef.current.onaudioprocess = (e) => {
@@ -758,17 +771,25 @@ const TranslatorView: React.FC = () => {
 
             let processedData = downsampledData;
             if (isSuppressingEcho) {
+                micPassingRef.current = false;
+                voiceHangoverUntilRef.current = 0;
                 processedData = new Float32Array(downsampledData.length);
             } else {
-                // Noise gate
+                // Smooth hangover noise gate so soft consonants are not chopped
                 let sum = 0;
                 for (let i = 0; i < downsampledData.length; i++) {
                     sum += downsampledData[i] * downsampledData[i];
                 }
                 const rms = Math.sqrt(sum / downsampledData.length);
                 const threshold = settings.noiseThreshold ?? 0.002;
+                const nowMs = Date.now();
+                if (rms >= threshold) {
+                    voiceHangoverUntilRef.current = nowMs + 450;
+                }
+                const shouldPassVoice = rms >= threshold || nowMs < voiceHangoverUntilRef.current;
+                micPassingRef.current = shouldPassVoice;
 
-                if (rms < threshold) {
+                if (!shouldPassVoice) {
                     processedData = new Float32Array(downsampledData.length);
                 }
             }
@@ -835,7 +856,7 @@ const TranslatorView: React.FC = () => {
         }
 
         // Play audio
-        const base64Audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+        const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
         if (base64Audio && audioContextRef.current) {
             const ctx = audioContextRef.current;
             nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
@@ -880,6 +901,7 @@ const TranslatorView: React.FC = () => {
         sourceNodeRef.current?.disconnect();
         scriptProcessorRef.current?.disconnect();
         silentSinkRef.current?.disconnect();
+        analyserRef.current?.disconnect();
         audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
         audioSourcesRef.current.clear();
         if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
@@ -890,10 +912,14 @@ const TranslatorView: React.FC = () => {
         sourceNodeRef.current = null;
         scriptProcessorRef.current = null;
         silentSinkRef.current = null;
+        analyserRef.current = null;
+        setMicAnalyser(null);
         audioContextRef.current = null;
         nextStartTimeRef.current = 0;
         modelSpeakingRef.current = false;
         micCooldownUntilRef.current = 0;
+        micPassingRef.current = false;
+        voiceHangoverUntilRef.current = 0;
     }, []);
 
     const disconnectLive = useCallback(() => {
@@ -1411,6 +1437,13 @@ const TranslatorView: React.FC = () => {
             <form onSubmit={handleTextSubmit} className="shrink-0 px-3 sm:px-6 py-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:py-3 border-t border-zinc-200 dark:border-zinc-800/70 z-10 bg-surface/90 backdrop-blur-md space-y-2">
                 {isConnected ? (
                     <>
+                        <MicWaveformBar
+                            analyser={micAnalyser}
+                            isActive={isConnected}
+                            micPassingRef={micPassingRef}
+                            accent="emerald"
+                            compact
+                        />
                         {showLiveTextInput && (
                             <div className="relative flex items-center animate-fade-in-up">
                                 <input

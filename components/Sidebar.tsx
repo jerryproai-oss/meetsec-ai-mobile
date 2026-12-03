@@ -3,7 +3,7 @@ import { useApp, THEME_PRESETS } from '../contexts/AppContext';
 import { useLive } from '../hooks/useLive';
 import { formatCountdown, useCookingGuard } from '../contexts/CookingGuardContext';
 import { parseFileToText } from '../utils/fileParser';
-import { testGeminiConnection } from '../services/geminiLive';
+import { testGeminiAllKeysConnection } from '../services/geminiLive';
 import { testOpenRouterConnection, testCustomConnection } from '../services/analysisService';
 import { testGeminiLiveConnection, parseApiKeys } from '../utils/liveHelpers';
 import { KnowledgeProfile, ProfileDocument, ThemePreset, LLMProvider, AppSettings } from '../types';
@@ -12,40 +12,74 @@ import UserManual from './UserManual';
 
 const Sidebar: React.FC = () => {
 
-    const ApiKeyInput: React.FC<{ value: string, onChange: (val: string) => void, placeholder?: string }> = ({ value, onChange, placeholder }) => {
+    const ApiKeyInput: React.FC<{ value: string, onChange: (val: string) => void, placeholder?: string, showGeminiKeyCount?: boolean }> = ({ value, onChange, placeholder, showGeminiKeyCount }) => {
         const [isVisible, setIsVisible] = useState(false);
+        const parsedKeys = showGeminiKeyCount ? parseApiKeys(value) : [];
+
+        const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+            if (!showGeminiKeyCount) return;
+            const pasted = e.clipboardData?.getData('text');
+            if (!pasted || !/[\r\n]/.test(pasted)) return;
+            // Preserve multi-line API key lists by converting newlines into commas before <input> strips them
+            e.preventDefault();
+            const normalized = parseApiKeys(pasted).join(', ');
+            const inputEl = e.currentTarget;
+            const start = inputEl.selectionStart ?? value.length;
+            const end = inputEl.selectionEnd ?? value.length;
+            const prefix = value.slice(0, start);
+            const suffix = value.slice(end);
+            const sepBefore = prefix.trim() && !/[,;\s]$/.test(prefix) ? ', ' : '';
+            const sepAfter = suffix.trim() && !/^[,;\s]/.test(suffix) ? ', ' : '';
+            onChange(`${prefix}${sepBefore}${normalized}${sepAfter}${suffix}`);
+        };
+
         return (
-            <div className="relative group/input">
-                <input
-                    type={isVisible ? "text" : "password"}
-                    value={value}
-                    onChange={(e) => onChange(e.target.value)}
-                    className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg p-2 pr-16 text-sm text-content focus:border-primary outline-none transition-all placeholder:text-zinc-500 dark:placeholder:text-zinc-500"
-                    placeholder={placeholder}
-                />
-                <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-surface/90 dark:bg-zinc-900/80 px-1 rounded-md backdrop-blur-sm opacity-75 group-hover/input:opacity-100 transition-opacity">
-                    <button
-                        onClick={() => setIsVisible(!isVisible)}
-                        className="p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-content rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors"
-                        title={isVisible ? "隱藏" : "顯示"}
-                        aria-label={isVisible ? "隱藏金鑰" : "顯示金鑰"}
-                    >
-                        {isVisible ? (
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" /></svg>
-                        ) : (
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                        )}
-                    </button>
-                    {value && (
+            <div className="space-y-1">
+                <div className="relative group/input">
+                    <input
+                        type={isVisible ? "text" : "password"}
+                        value={value}
+                        onChange={(e) => onChange(e.target.value)}
+                        onPaste={handlePaste}
+                        className="w-full bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg p-2 pr-16 text-sm text-content focus:border-primary outline-none transition-all placeholder:text-zinc-500 dark:placeholder:text-zinc-500"
+                        placeholder={placeholder}
+                    />
+                    <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-surface/90 dark:bg-zinc-900/80 px-1 rounded-md backdrop-blur-sm opacity-75 group-hover/input:opacity-100 transition-opacity">
                         <button
-                            onClick={() => onChange("")}
-                            className="p-1.5 text-zinc-500 hover:text-red-400 rounded-md hover:bg-zinc-800 transition-colors"
-                            title="清除"
+                            onClick={() => setIsVisible(!isVisible)}
+                            className="p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-content rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors"
+                            title={isVisible ? "隱藏" : "顯示"}
+                            aria-label={isVisible ? "隱藏金鑰" : "顯示金鑰"}
                         >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                            {isVisible ? (
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" /></svg>
+                            ) : (
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                            )}
                         </button>
-                    )}
+                        {value && (
+                            <button
+                                onClick={() => onChange("")}
+                                className="p-1.5 text-zinc-500 hover:text-red-400 rounded-md hover:bg-zinc-800 transition-colors"
+                                title="清除"
+                            >
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        )}
+                    </div>
                 </div>
+                {showGeminiKeyCount && parsedKeys.length > 0 && (
+                    <div className="text-[0.72em] text-zinc-400 leading-snug px-0.5">
+                        <span className={parsedKeys.length > 1 ? 'text-emerald-400 font-medium' : 'text-zinc-400'}>
+                            🔑 已辨識 {parsedKeys.length} 組 Key（{parsedKeys.map((k, i) => `#${i + 1} …${k.slice(-4)}`).join('、')}）
+                        </span>
+                        {parsedKeys.length > 1 && (
+                            <span className="block text-zinc-500 mt-0.5">
+                                遇 429 將依序自動輪替；註：需分屬不同 Google Cloud 專案才可獨立計算免費額度。
+                            </span>
+                        )}
+                    </div>
+                )}
             </div>
         );
     };
@@ -738,7 +772,8 @@ const Sidebar: React.FC = () => {
                                                     <ApiKeyInput
                                                         value={settings.apiKeys.gemini}
                                                         onChange={(val) => updateSettings({ apiKeys: { ...settings.apiKeys, gemini: val } })}
-                                                        placeholder="AI Studio Key (Required for Recording)"
+                                                        placeholder="AI Studio Key (多組請用逗號或空白分隔)"
+                                                        showGeminiKeyCount
                                                     />
                                                     <div className="pt-2 space-y-1">
                                                         <span className="text-[0.8em] text-zinc-500 block">即時語音模型 (Live API)</span>
@@ -968,7 +1003,12 @@ const Sidebar: React.FC = () => {
                                                             <span className="text-[0.8em] text-zinc-500">Gemini API Key</span>
                                                             <span className="text-[0.7em] text-blue-400 cursor-pointer" title="可輸入多個 Key (用逗號隔開) 以自動輪替">多重 Key 支援 ⓘ</span>
                                                         </div>
-                                                        <ApiKeyInput value={settings.apiKeys.gemini} onChange={(val) => updateSettings({ apiKeys: { ...settings.apiKeys, gemini: val } })} placeholder="Key1, Key2, ..." />
+                                                        <ApiKeyInput
+                                                            value={settings.apiKeys.gemini}
+                                                            onChange={(val) => updateSettings({ apiKeys: { ...settings.apiKeys, gemini: val } })}
+                                                            placeholder="Key1, Key2, ..."
+                                                            showGeminiKeyCount
+                                                        />
 
                                                         <div className="pt-2 space-y-2">
                                                             <span className="text-[0.8em] text-zinc-500 block">Gemini 模型 (Analysis)</span>
@@ -994,14 +1034,14 @@ const Sidebar: React.FC = () => {
                                                         <div className="pt-2">
                                                             <button
                                                                 onClick={async () => {
-                                                                    if (!settings.apiKeys.gemini) {
+                                                                    const keys = parseApiKeys(settings.apiKeys.gemini);
+                                                                    if (keys.length === 0) {
                                                                         setTestResult({ success: false, message: "請先輸入 API Key" });
                                                                         return;
                                                                     }
                                                                     setIsTesting(true);
                                                                     setTestResult(null);
-                                                                    const firstKey = settings.apiKeys.gemini.split(/[,;\n]+/)[0].trim();
-                                                                    const result = await testGeminiConnection(firstKey, settings.geminiAnalysisModel || 'gemini-3.8-flash');
+                                                                    const result = await testGeminiAllKeysConnection(settings.apiKeys.gemini, settings.geminiAnalysisModel || 'gemini-3.8-flash');
                                                                     setTestResult(result);
                                                                     setIsTesting(false);
                                                                 }}
