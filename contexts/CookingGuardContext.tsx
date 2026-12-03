@@ -9,6 +9,7 @@ import { getLiveModelCandidates, parseApiKeys } from '../utils/liveHelpers';
 import { getActiveMicOwners, subscribeMicLeases } from '../utils/micCoordinator';
 import { getCachedVoicePcm, setCachedVoicePcm } from '../utils/voiceAudioCache';
 import { findVoiceOption, loadXiaoJiaRenVoiceConfig, XIAOJIAREN_PERSONAS } from '../utils/voices';
+import { playThsrDepartureChime } from '../utils/thsrChime';
 import RecordingDimOverlay from '../components/RecordingDimOverlay';
 
 const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
@@ -995,7 +996,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             const res = await fetchXiaoJiaRenVoicePcm(scriptMap, isCancelled, handleClipReady);
             if (isCancelled()) return;
             if (!res.hasApiKey) {
-                setVoiceStatusText('🔊 未設定 Gemini Key，目前啟用「警示音＋系統語音」提醒');
+                setVoiceStatusText('🚄 未設定 Gemini Key，目前啟用「高鐵啟程警示音＋系統語音」提醒');
                 return;
             }
 
@@ -1064,6 +1065,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
 
             const buf = await decodeAudioData(pcm, previewCtx, 24000, 1);
+            const chimeDelayMs = playThsrDepartureChime(previewCtx, { gentle: true });
             const source = previewCtx.createBufferSource();
             const gain = previewCtx.createGain();
             source.buffer = buf;
@@ -1075,11 +1077,11 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     void previewCtx.close().catch(() => {});
                 }
             };
-            source.start();
+            source.start(previewCtx.currentTime + chimeDelayMs / 1000);
             setPreviewVoiceNotice(
                 res.fromCacheOnly
-                    ? `🎙️ 已秒播本機永久快取的「小家人 (${res.voiceLabel})」真人語音！`
-                    : `🎙️ 正在試聽並永久快取「小家人 (${res.voiceLabel})」真人語音！`
+                    ? `🚄🎙️ 已播高鐵啟程音＋本機快取「小家人 (${res.voiceLabel})」真人語音！`
+                    : `🚄🎙️ 正在試聽高鐵啟程音＋「小家人 (${res.voiceLabel})」真人語音！`
             );
         } catch {
             if (previewCtx && (previewCtx.state as AudioContextState) !== 'closed') {
@@ -1091,35 +1093,23 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
     };
 
-    const playSirenBurst = useCallback(() => {
+    const playSirenBurst = useCallback((gentle = false): number => {
         try {
-            suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 1400);
             const ctx = audioCtxRef.current || new (window.AudioContext || (window as any).webkitAudioContext)();
             audioCtxRef.current = ctx;
             if (ctx.state === 'suspended') {
                 void ctx.resume();
             }
 
-            const now = ctx.currentTime;
-            [0, 0.24, 0.48].forEach((offset, idx) => {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(idx % 2 === 0 ? 880 : 1175, now + offset);
-                gain.gain.setValueAtTime(0.001, now + offset);
-                gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.03);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(now + offset);
-                osc.stop(now + offset + 0.21);
-            });
+            const chimeMs = playThsrDepartureChime(ctx, { gentle });
+            suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + chimeMs + 450);
 
-            if (typeof navigator !== 'undefined' && navigator.vibrate) {
+            if (!gentle && typeof navigator !== 'undefined' && navigator.vibrate) {
                 navigator.vibrate([350, 120, 350, 120, 500]);
             }
+            return chimeMs;
         } catch {
-            // Fallback silently
+            return gentle ? 400 : 680;
         }
     }, []);
 
@@ -1145,12 +1135,12 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 : `提醒您！廚房${activeTask.label}已經到達預設時間，請立刻確認爐台火源是否安全！`;
 
         const fireOnce = () => {
-            playSirenBurst();
-            playVoiceAlert(reason, voiceText, 680);
+            const chimeDelayMs = playSirenBurst(false);
+            playVoiceAlert(reason, voiceText, chimeDelayMs);
         };
 
         fireOnce();
-        alarmLoopRef.current = window.setInterval(fireOnce, 9500);
+        alarmLoopRef.current = window.setInterval(fireOnce, 10500);
     }, [activeTask.label, movementDistanceMeters, playSirenBurst, playVoiceAlert, stopAlarmLoop]);
 
     const teardownHardware = useCallback((preserveAudioContext = false) => {
@@ -1305,13 +1295,15 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
             if (withMidway && cur - lastMidwayAtRef.current >= intervalMins * 60 * 1000) {
                 lastMidwayAtRef.current = cur;
+                const chimeDelayMs = playSirenBurst(true);
                 playVoiceAlert(
                     'midway',
-                    `小家人溫馨提醒，目前${taskLabel}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得偶爾看一眼火候喔。`
+                    `小家人溫馨提醒，目前${taskLabel}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得偶爾看一眼火候喔。`,
+                    chimeDelayMs
                 );
             }
         }, 1000);
-    }, [playVoiceAlert, triggerEmergencyAlarm]);
+    }, [playSirenBurst, playVoiceAlert, triggerEmergencyAlarm]);
 
     const handleStartGuard = () => {
         teardownHardware();
@@ -1365,7 +1357,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 enableVoiceDismiss
             );
         } else {
-            setVoiceStatusText('🔊 啟用「警示音＋系統語音」雙重提醒');
+            setVoiceStatusText('🚄 啟用「高鐵啟程警示音＋系統語音」雙重提醒');
         }
 
         if (enableVoiceDismiss) {
