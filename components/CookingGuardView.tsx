@@ -1,11 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { GoogleGenAI, Modality } from '@google/genai';
 import { useApp } from '../contexts/AppContext';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { base64ToBytes, decodeAudioData } from '../utils/audioUtils';
+import { loadFamilyMemory } from '../utils/familyMemory';
+import { parseApiKeys } from '../utils/liveHelpers';
+import { findVoiceOption, loadXiaoJiaRenVoiceConfig } from '../utils/voices';
 import RecordingDimOverlay from './RecordingDimOverlay';
 
 const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
-const MOVEMENT_THRESHOLD_METERS = 150;
-const MAX_ACCEPTABLE_ACCURACY_METERS = 85;
+const COOKING_DISTANCE_METERS_KEY = 'meetsec_cooking_distance_m_v1';
+const MAX_INITIAL_ACCURACY_METERS = 85;
+
+type MovementSensitivityMeters = 50 | 80 | 150;
+
+const MOVEMENT_DISTANCE_OPTIONS: Array<{
+    meters: MovementSensitivityMeters;
+    label: string;
+    desc: string;
+}> = [
+    { meters: 50, label: '🎯 50m 高靈敏', desc: '透天 / 出門即警示' },
+    { meters: 80, label: '🏠 80m 標準 (預設)', desc: '公寓大樓防飄移' },
+    { meters: 150, label: '🛡️ 150m 抗干擾', desc: '訊號差環境防誤報' },
+];
 
 type CookTaskPreset = {
     id: string;
@@ -33,6 +50,40 @@ const loadDefaultMinutes = (): number => {
         // Ignore storage error
     }
     return 10;
+};
+
+const loadPreferredDistance = (): MovementSensitivityMeters => {
+    try {
+        const raw = Number(localStorage.getItem(COOKING_DISTANCE_METERS_KEY));
+        if (raw === 50 || raw === 80 || raw === 150) return raw;
+    } catch {
+        // Ignore storage error
+    }
+    return 80;
+};
+
+/**
+ * Decodes Gemini TTS response audio (WAV container or 24kHz mono Int16 PCM) into an AudioBuffer.
+ */
+const decodeGeminiTtsBuffer = async (
+    base64Data: string,
+    mimeType: string | undefined,
+    ctx: AudioContext,
+): Promise<AudioBuffer> => {
+    const bytes = base64ToBytes(base64Data);
+    const isWavHeader =
+        bytes.length >= 4 &&
+        bytes[0] === 0x52 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46 &&
+        bytes[3] === 0x46;
+
+    if (isWavHeader || mimeType?.toLowerCase().includes('wav')) {
+        return await ctx.decodeAudioData(bytes.buffer.slice(0));
+    }
+
+    const evenBytes = bytes.byteLength % 2 === 0 ? bytes : bytes.slice(0, bytes.byteLength - 1);
+    return await decodeAudioData(evenBytes, ctx, 24000, 1);
 };
 
 /**
@@ -70,6 +121,7 @@ const CookingGuardView: React.FC = () => {
     const [selectedTaskId, setSelectedTaskId] = useState<string>('soup');
     const [targetMinutes, setTargetMinutes] = useState<number>(() => loadDefaultMinutes());
     const [enableMovementGuard, setEnableMovementGuard] = useState<boolean>(true);
+    const [movementDistanceMeters, setMovementDistanceMeters] = useState<MovementSensitivityMeters>(() => loadPreferredDistance());
     const [enableMidwayCheckIn, setEnableMidwayCheckIn] = useState<boolean>(false);
 
     // Active guard state
@@ -80,6 +132,7 @@ const CookingGuardView: React.FC = () => {
     const [alarmReason, setAlarmReason] = useState<AlarmReason>(null);
     const [movedDistanceMeters, setMovedDistanceMeters] = useState<number | null>(null);
     const [gpsStatusText, setGpsStatusText] = useState<string>('');
+    const [voiceStatusText, setVoiceStatusText] = useState<string>('');
     const [completionMessage, setCompletionMessage] = useState<string | null>(null);
 
     // Timing & hardware refs
@@ -88,13 +141,22 @@ const CookingGuardView: React.FC = () => {
     const lastMidwayAtRef = useRef<number>(0);
     const timerIntervalRef = useRef<number | null>(null);
     const alarmLoopRef = useRef<number | null>(null);
+    const voiceDelayTimeoutRef = useRef<number | null>(null);
     const geoWatchIdRef = useRef<number | null>(null);
+    const driftVerifyTimeoutRef = useRef<number | null>(null);
     const homeCoordsRef = useRef<{ lat: number; lon: number; accuracy: number } | null>(null);
 
-    // AudioContext keep-alive + siren generator (unlocked synchronously on user Start tap for iOS Safari)
+    // AudioContext keep-alive + siren generator + preloaded XiaoJiaRen voice buffers
     const audioCtxRef = useRef<AudioContext | null>(null);
     const silentGainRef = useRef<GainNode | null>(null);
     const silentOscRef = useRef<OscillatorNode | null>(null);
+    const activeVoiceSourceRef = useRef<AudioBufferSourceNode | null>(null);
+    const preloadEpochRef = useRef<number>(0);
+    const voiceBuffersRef = useRef<{
+        timeout: AudioBuffer | null;
+        moved: AudioBuffer | null;
+        midway: AudioBuffer | null;
+    }>({ timeout: null, moved: null, midway: null });
 
     const activeTask = COOK_TASK_PRESETS.find((t) => t.id === selectedTaskId) || COOK_TASK_PRESETS[0];
 
@@ -108,7 +170,35 @@ const CookingGuardView: React.FC = () => {
         }
     };
 
-    const speakAlert = useCallback((text: string) => {
+    const savePreferredDistance = (meters: MovementSensitivityMeters) => {
+        setMovementDistanceMeters(meters);
+        try {
+            localStorage.setItem(COOKING_DISTANCE_METERS_KEY, String(meters));
+        } catch {
+            // Ignore
+        }
+    };
+
+    const stopVoicePlayback = useCallback(() => {
+        if (voiceDelayTimeoutRef.current !== null) {
+            window.clearTimeout(voiceDelayTimeoutRef.current);
+            voiceDelayTimeoutRef.current = null;
+        }
+        try {
+            activeVoiceSourceRef.current?.stop();
+            activeVoiceSourceRef.current?.disconnect();
+        } catch {
+            // Ignore already stopped source
+        }
+        activeVoiceSourceRef.current = null;
+        try {
+            window.speechSynthesis?.cancel();
+        } catch {
+            // Ignore speech synthesis errors
+        }
+    }, []);
+
+    const speakSystemFallback = useCallback((text: string) => {
         try {
             if (typeof window === 'undefined' || !window.speechSynthesis) return;
             window.speechSynthesis.cancel();
@@ -121,6 +211,164 @@ const CookingGuardView: React.FC = () => {
             // Ignore speech synthesis errors
         }
     }, []);
+
+    const playVoiceAlert = useCallback((
+        kind: 'timeout' | 'moved' | 'midway',
+        fallbackText: string,
+        delayAfterSirenMs = 0,
+    ) => {
+        stopVoicePlayback();
+
+        const runPlayback = () => {
+            const cachedBuffer = voiceBuffersRef.current[kind];
+            const ctx = audioCtxRef.current;
+            if (cachedBuffer && ctx && ctx.state !== 'closed') {
+                try {
+                    if (ctx.state === 'suspended') {
+                        void ctx.resume();
+                    }
+                    const source = ctx.createBufferSource();
+                    const gain = ctx.createGain();
+                    source.buffer = cachedBuffer;
+                    gain.gain.value = 1.25;
+                    source.connect(gain);
+                    gain.connect(ctx.destination);
+                    source.onended = () => {
+                        if (activeVoiceSourceRef.current === source) {
+                            activeVoiceSourceRef.current = null;
+                        }
+                    };
+                    activeVoiceSourceRef.current = source;
+                    source.start();
+                    return;
+                } catch {
+                    // Fall through to system speech synthesis if Web Audio playback fails
+                }
+            }
+            speakSystemFallback(fallbackText);
+        };
+
+        if (delayAfterSirenMs > 0) {
+            voiceDelayTimeoutRef.current = window.setTimeout(() => {
+                voiceDelayTimeoutRef.current = null;
+                runPlayback();
+            }, delayAfterSirenMs);
+        } else {
+            runPlayback();
+        }
+    }, [speakSystemFallback, stopVoicePlayback]);
+
+    const preloadXiaoJiaRenVoices = useCallback(async (
+        ctx: AudioContext,
+        taskLabel: string,
+        withMovementGuard: boolean,
+        withMidway: boolean,
+    ) => {
+        const epoch = ++preloadEpochRef.current;
+        const apiKeys = parseApiKeys(settings.apiKeys?.gemini);
+        if (apiKeys.length === 0) {
+            setVoiceStatusText('🔊 未設定 Gemini Key，啟用「警示音＋系統語音」提醒');
+            return;
+        }
+
+        const voiceCfg = loadXiaoJiaRenVoiceConfig();
+        const voiceOption = findVoiceOption(voiceCfg.voiceName);
+        const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : voiceCfg.voiceName;
+        const nickname = loadFamilyMemory().userNickname?.trim();
+        const greeting = nickname ? `${nickname}，` : '';
+
+        setVoiceStatusText(`⏳ 正在預載「小家人 (${voiceLabel})」真人語音提醒...`);
+
+        const scriptMap: Array<{ key: 'timeout' | 'moved' | 'midway'; text: string }> = [
+            {
+                key: 'timeout',
+                text: `${greeting}提醒你喔！廚房的${taskLabel}已經到達預定時間了，快點過去看一下並記得關掉瓦斯爐喔！`,
+            },
+        ];
+
+        if (withMovementGuard) {
+            scriptMap.push({
+                key: 'moved',
+                text: `${greeting}緊急提醒！小家人發現你已經拿著手機離開廚房一段距離了，瓦斯爐還沒確認關閉，請立刻檢查看看，或馬上回家處理！`,
+            });
+        }
+
+        if (withMidway) {
+            scriptMap.push({
+                key: 'midway',
+                text: `${greeting}小家人溫馨提醒你，廚房的${taskLabel}還在加熱中，記得偶爾看一眼火候跟水量喔！`,
+            });
+        }
+
+        const synthesizeOne = async (text: string): Promise<AudioBuffer | null> => {
+            for (const key of apiKeys) {
+                if (preloadEpochRef.current !== epoch || ctx.state === 'closed') return null;
+                try {
+                    const ai = new GoogleGenAI({ apiKey: key });
+                    const response = await ai.models.generateContent({
+                        model: 'gemini-2.5-flash-preview-tts',
+                        contents: [
+                            {
+                                role: 'user',
+                                parts: [
+                                    {
+                                        text: `請用溫暖自然、關懷長輩或家人的台灣國語（zh-TW）生活口吻直接唸出以下提醒，不要增減文字：\n${text}`,
+                                    },
+                                ],
+                            },
+                        ],
+                        config: {
+                            responseModalities: [Modality.AUDIO],
+                            temperature: 0.4,
+                            speechConfig: {
+                                voiceConfig: {
+                                    prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName },
+                                },
+                            },
+                        },
+                    });
+
+                    const parts = response.candidates?.[0]?.content?.parts;
+                    const inlinePart = parts?.find((p) => p.inlineData?.data)?.inlineData;
+                    if (!inlinePart?.data) continue;
+                    if (preloadEpochRef.current !== epoch || (ctx.state as AudioContextState) === 'closed') return null;
+                    return await decodeGeminiTtsBuffer(inlinePart.data, inlinePart.mimeType, ctx);
+                } catch {
+                    // Try next API key or fall back cleanly without blocking Cooking Guard
+                }
+            }
+            return null;
+        };
+
+        try {
+            const loadedBuffers = await Promise.all(
+                scriptMap.map(async (item) => ({
+                    key: item.key,
+                    buffer: await synthesizeOne(item.text),
+                }))
+            );
+
+            if (preloadEpochRef.current !== epoch || ctx.state === 'closed') return;
+
+            let loadedCount = 0;
+            loadedBuffers.forEach(({ key, buffer }) => {
+                voiceBuffersRef.current[key] = buffer;
+                if (buffer) loadedCount += 1;
+            });
+
+            if (loadedCount === scriptMap.length) {
+                setVoiceStatusText(`🎙️ 已預載「小家人 (${voiceLabel})」真人語音（離線自動切系統語音備援）`);
+            } else if (loadedCount > 0) {
+                setVoiceStatusText(`🎙️ 已預載部分「小家人 (${voiceLabel})」語音（其餘使用系統語音備援）`);
+            } else {
+                setVoiceStatusText('🔊 雲端語音暫時無法預載，已自動啟用「警示音＋系統語音」雙重備援');
+            }
+        } catch {
+            if (preloadEpochRef.current === epoch) {
+                setVoiceStatusText('🔊 雲端語音暫時無法預載，已自動啟用「警示音＋系統語音」雙重備援');
+            }
+        }
+    }, [settings.apiKeys?.gemini]);
 
     const playSirenBurst = useCallback(() => {
         try {
@@ -159,12 +407,8 @@ const CookingGuardView: React.FC = () => {
             window.clearInterval(alarmLoopRef.current);
             alarmLoopRef.current = null;
         }
-        try {
-            window.speechSynthesis?.cancel();
-        } catch {
-            // Ignore
-        }
-    }, []);
+        stopVoicePlayback();
+    }, [stopVoicePlayback]);
 
     const triggerEmergencyAlarm = useCallback((reason: 'timeout' | 'moved', distanceM?: number) => {
         setAlarmReason((prev) => (prev === 'moved' ? prev : reason));
@@ -176,22 +420,28 @@ const CookingGuardView: React.FC = () => {
 
         const voiceText =
             reason === 'moved'
-                ? `緊急提醒！偵測到手機移動約 ${Math.round(distanceM || MOVEMENT_THRESHOLD_METERS)} 公尺，廚房的瓦斯爐還沒確認關閉，請立刻檢查或折返！`
+                ? `緊急提醒！偵測到手機移動約 ${Math.round(distanceM || movementDistanceMeters)} 公尺，廚房的瓦斯爐還沒確認關閉，請立刻檢查或折返！`
                 : `提醒您！廚房${activeTask.label}已經到達預設時間，請立刻確認關閉瓦斯爐！`;
 
-        playSirenBurst();
-        speakAlert(voiceText);
-
-        alarmLoopRef.current = window.setInterval(() => {
+        const fireOnce = () => {
             playSirenBurst();
-            speakAlert(voiceText);
-        }, 8000);
-    }, [activeTask.label, playSirenBurst, speakAlert, stopAlarmLoop]);
+            playVoiceAlert(reason, voiceText, 680);
+        };
+
+        fireOnce();
+        alarmLoopRef.current = window.setInterval(fireOnce, 9500);
+    }, [activeTask.label, movementDistanceMeters, playSirenBurst, playVoiceAlert, stopAlarmLoop]);
 
     const teardownHardware = useCallback(() => {
+        preloadEpochRef.current += 1;
+
         if (timerIntervalRef.current !== null) {
             window.clearInterval(timerIntervalRef.current);
             timerIntervalRef.current = null;
+        }
+        if (driftVerifyTimeoutRef.current !== null) {
+            window.clearTimeout(driftVerifyTimeoutRef.current);
+            driftVerifyTimeoutRef.current = null;
         }
         stopAlarmLoop();
 
@@ -200,6 +450,7 @@ const CookingGuardView: React.FC = () => {
             geoWatchIdRef.current = null;
         }
         homeCoordsRef.current = null;
+        voiceBuffersRef.current = { timeout: null, moved: null, midway: null };
 
         try {
             silentOscRef.current?.stop();
@@ -224,94 +475,95 @@ const CookingGuardView: React.FC = () => {
         };
     }, [teardownHardware]);
 
+    const evaluateGpsReading = useCallback((pos: GeolocationPosition) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+
+        const maxAcceptAcc = movementDistanceMeters <= 80 ? 70 : 120;
+
+        if (!homeCoordsRef.current) {
+            if (accuracy <= MAX_INITIAL_ACCURACY_METERS) {
+                homeCoordsRef.current = { lat: latitude, lon: longitude, accuracy };
+                setGpsStatusText(`已鎖定基準座標（誤差 ±${Math.round(accuracy)}m · 移動 ≥ ${movementDistanceMeters}m 二次確認後急響）`);
+            } else {
+                setGpsStatusText(`目前定位精度較粗（±${Math.round(accuracy)}m），持續偵測高精 GPS 中；計時守護運作中`);
+            }
+            return;
+        }
+
+        if (accuracy > maxAcceptAcc) return;
+
+        const dist = getDistanceMeters(homeCoordsRef.current.lat, homeCoordsRef.current.lon, latitude, longitude);
+
+        // Refine home anchor quietly if device settles to higher precision while still right at home
+        if (dist < Math.min(35, movementDistanceMeters * 0.5) && accuracy < homeCoordsRef.current.accuracy) {
+            homeCoordsRef.current = { lat: latitude, lon: longitude, accuracy };
+        }
+
+        const safeThreshold = Math.max(
+            movementDistanceMeters,
+            (accuracy + homeCoordsRef.current.accuracy) * 0.75
+        );
+
+        if (dist >= safeThreshold && driftVerifyTimeoutRef.current === null && navigator.geolocation) {
+            setGpsStatusText(`🔍 偵測疑似移動約 ${Math.round(dist)}m，2.5 秒後進行防飄移複測...`);
+            driftVerifyTimeoutRef.current = window.setTimeout(() => {
+                driftVerifyTimeoutRef.current = null;
+                if (!homeCoordsRef.current || !navigator.geolocation) return;
+
+                navigator.geolocation.getCurrentPosition(
+                    (verifyPos) => {
+                        if (!homeCoordsRef.current) return;
+                        const { latitude: lat2, longitude: lon2, accuracy: acc2 } = verifyPos.coords;
+                        if (acc2 > maxAcceptAcc) {
+                            setGpsStatusText(`已鎖定基準座標（移動 ≥ ${movementDistanceMeters}m 急響，剛才複測訊號較弱略過）`);
+                            return;
+                        }
+                        const dist2 = getDistanceMeters(homeCoordsRef.current.lat, homeCoordsRef.current.lon, lat2, lon2);
+                        const safeThreshold2 = Math.max(
+                            movementDistanceMeters,
+                            (acc2 + homeCoordsRef.current.accuracy) * 0.75
+                        );
+                        if (dist2 >= safeThreshold2) {
+                            triggerEmergencyAlarm('moved', dist2);
+                        } else {
+                            setGpsStatusText(`✅ 複測仍在住處範圍內（距基準約 ${Math.round(dist2)}m），持續守護中`);
+                        }
+                    },
+                    () => {
+                        setGpsStatusText(`已鎖定基準座標（誤差 ±${Math.round(homeCoordsRef.current?.accuracy || 0)}m · 移動 ≥ ${movementDistanceMeters}m 急響）`);
+                    },
+                    { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
+                );
+            }, 2500);
+        }
+    }, [movementDistanceMeters, triggerEmergencyAlarm]);
+
     const startMovementWatch = useCallback(() => {
         if (!enableMovementGuard || typeof navigator === 'undefined' || !navigator.geolocation) {
             setGpsStatusText(enableMovementGuard ? '此裝置不支援 GPS，僅使用計時提醒' : '已關閉離家移動偵測');
             return;
         }
 
-        setGpsStatusText('正在定位廚房基準座標（需高精 GPS）...');
-
-        const handlePosition = (pos: GeolocationPosition) => {
-            const { latitude, longitude, accuracy } = pos.coords;
-            if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
-
-            if (!homeCoordsRef.current) {
-                if (accuracy <= MAX_ACCEPTABLE_ACCURACY_METERS) {
-                    homeCoordsRef.current = { lat: latitude, lon: longitude, accuracy };
-                    setGpsStatusText(`已鎖定位置基準（誤差 ±${Math.round(accuracy)}m · 移動 ≥ ${MOVEMENT_THRESHOLD_METERS}m 急響）`);
-                } else {
-                    setGpsStatusText(`目前定位精度較粗（±${Math.round(accuracy)}m），持續偵測高精 GPS 中；計時守護運作中`);
-                }
-                return;
-            }
-
-            // Evaluate movement only when new fix itself is reasonably accurate to prevent indoor drift false alarms
-            if (accuracy > 140) return;
-
-            const dist = getDistanceMeters(homeCoordsRef.current.lat, homeCoordsRef.current.lon, latitude, longitude);
-            const safeThreshold = Math.max(MOVEMENT_THRESHOLD_METERS, (accuracy + homeCoordsRef.current.accuracy) * 0.85);
-            if (dist >= safeThreshold) {
-                triggerEmergencyAlarm('moved', dist);
-            }
-        };
+        setGpsStatusText(`正在定位廚房基準座標（高精 GPS · 靈敏度 ${movementDistanceMeters}m）...`);
 
         geoWatchIdRef.current = navigator.geolocation.watchPosition(
-            handlePosition,
+            evaluateGpsReading,
             () => {
                 setGpsStatusText('無法取得高精 GPS（如桌機或室內遮蔽），維持計時守護運作中');
             },
             {
                 enableHighAccuracy: true,
-                maximumAge: 5000,
+                maximumAge: 4000,
                 timeout: 12000,
             }
         );
-    }, [enableMovementGuard, triggerEmergencyAlarm]);
+    }, [enableMovementGuard, evaluateGpsReading, movementDistanceMeters]);
 
-    const handleStartGuard = () => {
-        teardownHardware();
-        setCompletionMessage(null);
-        setAlarmReason(null);
-        setMovedDistanceMeters(null);
-
-        // Unlock Web Audio synchronously inside user gesture & maintain silent keep-alive
-        try {
-            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-            const ctx = new AudioCtx();
-            audioCtxRef.current = ctx;
-            if (ctx.state === 'suspended') {
-                void ctx.resume();
-            }
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            gain.gain.value = 0.0001;
-            osc.frequency.value = 440;
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start();
-            silentOscRef.current = osc;
-            silentGainRef.current = gain;
-        } catch {
-            // Audio fallback handled in playSirenBurst
+    const startCountdownTick = useCallback((taskLabel: string, intervalMins: number, withMidway: boolean) => {
+        if (timerIntervalRef.current !== null) {
+            window.clearInterval(timerIntervalRef.current);
         }
-
-        requestWakeLock();
-
-        const now = Date.now();
-        const totalMs = targetMinutes * 60 * 1000;
-        startedAtRef.current = now;
-        endAtRef.current = now + totalMs;
-        lastMidwayAtRef.current = now;
-
-        setIsRunning(true);
-        setRemainingSeconds(targetMinutes * 60);
-        setElapsedSeconds(0);
-
-        startMovementWatch();
-
-        const intervalSecs = activeTask.loopCheckInMinutes || 10;
-
         timerIntervalRef.current = window.setInterval(() => {
             const cur = Date.now();
             const remSec = Math.ceil((endAtRef.current - cur) / 1000);
@@ -330,11 +582,68 @@ const CookingGuardView: React.FC = () => {
 
             setRemainingSeconds(remSec);
 
-            if (enableMidwayCheckIn && cur - lastMidwayAtRef.current >= intervalSecs * 60 * 1000) {
+            if (withMidway && cur - lastMidwayAtRef.current >= intervalMins * 60 * 1000) {
                 lastMidwayAtRef.current = cur;
-                speakAlert(`小家人溫馨提醒，目前${activeTask.label}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得偶爾看一眼火候喔。`);
+                playVoiceAlert(
+                    'midway',
+                    `小家人溫馨提醒，目前${taskLabel}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得偶爾看一眼火候喔。`
+                );
             }
         }, 1000);
+    }, [playVoiceAlert, triggerEmergencyAlarm]);
+
+    const handleStartGuard = () => {
+        teardownHardware();
+        setCompletionMessage(null);
+        setAlarmReason(null);
+        setMovedDistanceMeters(null);
+        setVoiceStatusText('');
+
+        // Unlock Web Audio synchronously inside user gesture & maintain silent keep-alive
+        let createdCtx: AudioContext | null = null;
+        try {
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            const ctx = new AudioCtx();
+            audioCtxRef.current = ctx;
+            createdCtx = ctx;
+            if (ctx.state === 'suspended') {
+                void ctx.resume();
+            }
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            gain.gain.value = 0.0001;
+            osc.frequency.value = 440;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            silentOscRef.current = osc;
+            silentGainRef.current = gain;
+        } catch {
+            // Audio fallback handled in playSirenBurst / speakSystemFallback
+        }
+
+        requestWakeLock();
+
+        const now = Date.now();
+        const totalMs = targetMinutes * 60 * 1000;
+        startedAtRef.current = now;
+        endAtRef.current = now + totalMs;
+        lastMidwayAtRef.current = now;
+
+        setIsRunning(true);
+        setRemainingSeconds(targetMinutes * 60);
+        setElapsedSeconds(0);
+
+        if (createdCtx) {
+            void preloadXiaoJiaRenVoices(createdCtx, activeTask.label, enableMovementGuard, enableMidwayCheckIn);
+        } else {
+            setVoiceStatusText('🔊 啟用「警示音＋系統語音」雙重提醒');
+        }
+
+        startMovementWatch();
+
+        const intervalSecs = activeTask.loopCheckInMinutes || 10;
+        startCountdownTick(activeTask.label, intervalSecs, enableMidwayCheckIn);
     };
 
     // Immediate catch-up check if mobile tab resumes from sleep/switch
@@ -353,18 +662,7 @@ const CookingGuardView: React.FC = () => {
             }
             if (enableMovementGuard && homeCoordsRef.current && navigator.geolocation) {
                 navigator.geolocation.getCurrentPosition(
-                    (pos) => {
-                        if (!homeCoordsRef.current || pos.coords.accuracy > 140) return;
-                        const dist = getDistanceMeters(
-                            homeCoordsRef.current.lat,
-                            homeCoordsRef.current.lon,
-                            pos.coords.latitude,
-                            pos.coords.longitude
-                        );
-                        if (dist >= Math.max(MOVEMENT_THRESHOLD_METERS, (pos.coords.accuracy + homeCoordsRef.current.accuracy) * 0.85)) {
-                            triggerEmergencyAlarm('moved', dist);
-                        }
-                    },
+                    evaluateGpsReading,
                     () => {},
                     { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
                 );
@@ -372,7 +670,7 @@ const CookingGuardView: React.FC = () => {
         };
         document.addEventListener('visibilitychange', onVisibility);
         return () => document.removeEventListener('visibilitychange', onVisibility);
-    }, [enableMovementGuard, isRunning, triggerEmergencyAlarm]);
+    }, [enableMovementGuard, evaluateGpsReading, isRunning, triggerEmergencyAlarm]);
 
     const handleConfirmStoveOff = () => {
         teardownHardware();
@@ -381,6 +679,7 @@ const CookingGuardView: React.FC = () => {
         setMovedDistanceMeters(null);
         setRemainingSeconds(0);
         setGpsStatusText('');
+        setVoiceStatusText('');
         setCompletionMessage('✅ 已確認關閉瓦斯爐，小家人安心了～端鍋時記得小心燙喔！');
     };
 
@@ -397,26 +696,7 @@ const CookingGuardView: React.FC = () => {
 
         if (timerIntervalRef.current === null) {
             const intervalSecs = activeTask.loopCheckInMinutes || 10;
-            timerIntervalRef.current = window.setInterval(() => {
-                const cur = Date.now();
-                const remSec = Math.ceil((endAtRef.current - cur) / 1000);
-                const elSec = Math.floor((cur - startedAtRef.current) / 1000);
-                setElapsedSeconds(elSec);
-                if (remSec <= 0) {
-                    setRemainingSeconds(0);
-                    if (timerIntervalRef.current !== null) {
-                        window.clearInterval(timerIntervalRef.current);
-                        timerIntervalRef.current = null;
-                    }
-                    triggerEmergencyAlarm('timeout');
-                    return;
-                }
-                setRemainingSeconds(remSec);
-                if (enableMidwayCheckIn && cur - lastMidwayAtRef.current >= intervalSecs * 60 * 1000) {
-                    lastMidwayAtRef.current = cur;
-                    speakAlert(`小家人溫馨提醒，目前${activeTask.label}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得留意一下火候喔。`);
-                }
-            }, 1000);
+            startCountdownTick(activeTask.label, intervalSecs, enableMidwayCheckIn);
         }
     };
 
@@ -519,20 +799,47 @@ const CookingGuardView: React.FC = () => {
 
                     {/* Safety Options */}
                     <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                        <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 cursor-pointer">
-                            <div>
-                                <p className="text-xs font-semibold text-content">📍 離家移動警示（&ge; 150 公尺急響警報）</p>
-                                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 leading-relaxed">
-                                    記錄開火時高精 GPS 座標；若忘記關火走出住處（螢幕維持本頁或解鎖切回時）立即響警報
-                                </p>
-                            </div>
-                            <input
-                                type="checkbox"
-                                checked={enableMovementGuard}
-                                onChange={(e) => setEnableMovementGuard(e.target.checked)}
-                                className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0"
-                            />
-                        </label>
+                        <div className="p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                            <label className="flex items-start justify-between gap-3 cursor-pointer">
+                                <div>
+                                    <p className="text-xs font-semibold text-content">
+                                        📍 離家移動警示（&ge; {movementDistanceMeters} 公尺二次複測急響）
+                                    </p>
+                                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                                        記錄開火時高精 GPS 座標；超出設定距離且經 2.5 秒複測確認未誤飄移即響警報
+                                    </p>
+                                </div>
+                                <input
+                                    type="checkbox"
+                                    checked={enableMovementGuard}
+                                    onChange={(e) => setEnableMovementGuard(e.target.checked)}
+                                    className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0"
+                                />
+                            </label>
+
+                            {enableMovementGuard && (
+                                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                                    {MOVEMENT_DISTANCE_OPTIONS.map((opt) => {
+                                        const selected = movementDistanceMeters === opt.meters;
+                                        return (
+                                            <button
+                                                key={opt.meters}
+                                                type="button"
+                                                onClick={() => savePreferredDistance(opt.meters)}
+                                                className={`px-2 py-1.5 rounded-lg border text-left transition-all ${
+                                                    selected
+                                                        ? 'bg-amber-500/15 border-amber-500/70 text-content font-semibold'
+                                                        : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/40'
+                                                }`}
+                                            >
+                                                <p className="text-[11px] truncate">{opt.label}</p>
+                                                <p className="text-[10px] opacity-75 truncate">{opt.desc}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
 
                         <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 cursor-pointer">
                             <div>
@@ -609,9 +916,18 @@ const CookingGuardView: React.FC = () => {
                         </div>
                     </div>
 
-                    {gpsStatusText && (
-                        <div className="text-xs px-3 py-2 rounded-xl bg-background/80 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 leading-relaxed">
-                            {gpsStatusText}
+                    {(gpsStatusText || voiceStatusText) && (
+                        <div className="space-y-1.5">
+                            {voiceStatusText && (
+                                <div className="text-xs px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 leading-relaxed">
+                                    {voiceStatusText}
+                                </div>
+                            )}
+                            {gpsStatusText && (
+                                <div className="text-xs px-3 py-2 rounded-xl bg-background/80 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                                    {gpsStatusText}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -671,7 +987,7 @@ const CookingGuardView: React.FC = () => {
                         <div className="space-y-2">
                             <h3 className="text-xl sm:text-2xl font-bold text-red-400">
                                 {alarmReason === 'moved'
-                                    ? `偵測到離家移動（約 ${movedDistanceMeters ?? 150} 公尺）！`
+                                    ? `偵測到離家移動（約 ${movedDistanceMeters ?? movementDistanceMeters} 公尺）！`
                                     : '煮食時間到！請立刻去關火！'}
                             </h3>
                             <p className="text-sm text-zinc-200 leading-relaxed">
