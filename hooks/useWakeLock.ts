@@ -78,8 +78,8 @@ export function useWakeLock() {
             if ('mediaSession' in navigator) {
                 if (typeof MediaMetadata !== 'undefined') {
                     navigator.mediaSession.metadata = new MediaMetadata({
-                        title: 'MeetSec-AI 錄音／語音進行中',
-                        artist: 'MeetSec-AI',
+                        title: '小家人 AI 守護／音訊進行中',
+                        artist: '小家人 AI',
                     });
                 }
                 navigator.mediaSession.playbackState = 'playing';

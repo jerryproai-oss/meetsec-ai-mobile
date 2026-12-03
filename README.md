@@ -1,13 +1,13 @@
 <div align="center">
 
-# MeetSec-AI — 智慧會議秘書與跨語即時翻譯工作站
+# 小家人 AI — 智慧秘書與居家守護夥伴
 
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Gemini API](https://img.shields.io/badge/Google-Gemini_Live_%26_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
 
-**專為台灣企業、跨部門會議與產線溝通打造的行動＋桌面三端自適應 AI 音訊工作站**  
-整合 **即時會議轉錄與事實導向報告**、**純淨 M4A 獨立錄音**、**雙向雙視窗即時翻譯** 與 **具長期記憶的 AI 夥伴「小家人」**。
+**專為台灣企業、跨部門會議與居家日常安全打造的行動＋桌面三端自適應 AI 工作與生活夥伴**  
+整合 **即時會議轉錄與事實導向報告**、**純淨 M4A 獨立錄音**、**雙向雙視窗即時翻譯**、**具長期記憶的「小家人」陪聊** 與 **獨立煮食看火守護**。
 
 📖 **[完整繁體中文操作說明書 (USER_MANUAL.md)](USER_MANUAL.md)**
 
@@ -15,7 +15,7 @@
 
 ---
 
-## ✨ 四大核心工作模式
+## ✨ 五大核心工作模式
 
 | 模式 | 核心能力 | 適用情境 |
 | :--- | :--- | :--- |
@@ -23,6 +23,7 @@
 | 🎙️ **獨立錄音室** | 純淨無 AI 干擾錄音，預設 **M4A (AAC)**（相容性自動備援 MP3），亦支援 WAV / WebM；可暫停續錄、手機防熄屏 + OLED 省電暗屏、錄後一鍵 AI 摘要 | 現場訪談、個人備忘、長時間現場收音 |
 | 🌐 **即時語音翻譯** | **雙向自動互譯** + **獨立雙視窗對話分流**、面對面 **180° 旋轉視窗**、三段字級切換與 AI 播報防回音抑制 | 台灣主管 ↔ 越南／日本／歐美外籍同仁與客戶面對面溝通 |
 | 🏠 **小家人 AI** | **30 種 Gemini Studio 預建語音**與 5 種角色性格設定、**長期記憶庫**（JSON 匯出/入 + 掛載左側知識庫）、時區校驗定位 + Google 搜尋即時查資料 | 日常問候陪聊、查詢天氣／新聞／周邊地點、個人記憶秘書 |
+| 🔥 **看火守護** | 料理倒數計時＋可調分鐘中途關切、OLED 省電暗屏與螢幕防熄屏、**50/80/150m 離家移動雙重確認急響**、預載小家人真人語音＋**語音聲控解除** | 燉湯滷味、燒開水、怕忙中忘關瓦斯爐或臨時出門買菜 |
 
 ---
 
