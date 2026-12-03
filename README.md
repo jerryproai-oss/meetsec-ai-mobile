@@ -2,7 +2,6 @@
 
 # MeetSec-AI Mobile — 智慧會議秘書與跨語即時翻譯工作站
 
-[![Live Demo](https://img.shields.io/badge/線上體驗-Vercel-000000?style=for-the-badge&logo=vercel)](https://meetsec-ai-mobile.vercel.app/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Gemini API](https://img.shields.io/badge/Google-Gemini_Live_%26_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
@@ -10,7 +9,7 @@
 **專為台灣企業、跨部門會議與產線溝通打造的行動＋桌面三端自適應 AI 音訊工作站**  
 整合 **即時會議轉錄與事實導向報告**、**純淨 M4A 獨立錄音**、**雙向雙視窗即時翻譯** 與 **具長期記憶的 AI 夥伴「小家人」**。
 
-👉 **[立即開啟線上版](https://meetsec-ai-mobile.vercel.app/)** ｜ 📖 **[完整繁體中文操作說明書 (USER_MANUAL.md)](USER_MANUAL.md)**
+📖 **[完整繁體中文操作說明書 (USER_MANUAL.md)](USER_MANUAL.md)**
 
 </div>
 

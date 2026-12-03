@@ -1,7 +1,6 @@
 # MeetSec-AI 智慧會議秘書 — 完整操作說明書 v2.4
 
 > **最後更新**：2026 年 12 月  
-> **線上版**：[https://meetsec-ai-mobile.vercel.app/](https://meetsec-ai-mobile.vercel.app/)  
 > **原始碼**：[https://github.com/jerryproai-oss/meetsec-ai-mobile](https://github.com/jerryproai-oss/meetsec-ai-mobile)
 
 ---
@@ -59,7 +58,7 @@
 
 ### 步驟 1：開啟應用程式
 
-用瀏覽器前往 **[https://meetsec-ai-mobile.vercel.app/](https://meetsec-ai-mobile.vercel.app/)**
+用瀏覽器開啟您部署或本地啟動的應用程式網址。
 
 > 💡 建議使用 Chrome 或 Edge 瀏覽器，效果最佳。
 
@@ -760,7 +759,7 @@
 
 ### 首次使用
 
-1. 用手機 Chrome / Safari 開啟 [https://meetsec-ai-mobile.vercel.app/](https://meetsec-ai-mobile.vercel.app/)
+1. 用手機 Chrome / Safari 開啟您部署或本地啟動的應用程式網址
 2. 瀏覽器會提示**允許麥克風存取**，請點擊「允許」。
 3. 建議加入書籤或「加到主畫面」方便快速開啟。
 
