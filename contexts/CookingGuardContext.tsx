@@ -136,8 +136,9 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
     personaHint?: string;
     items: Array<{ key: VoiceScriptKey; text: string }>;
     isCancelled: () => boolean;
+    onClipReady?: (key: VoiceScriptKey, pcm: Uint8Array) => void;
 }): Promise<{ pcmByKey: Map<VoiceScriptKey, Uint8Array>; errorReason?: string }> => {
-    const { apiKey, modelName, voiceName, personaHint, items, isCancelled } = params;
+    const { apiKey, modelName, voiceName, personaHint, items, isCancelled, onClipReady } = params;
     return new Promise((resolve) => {
         const pcmByKey = new Map<VoiceScriptKey, Uint8Array>();
         if (items.length === 0 || isCancelled()) {
@@ -148,14 +149,20 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
         let settled = false;
         let startedSending = false;
         let currentIndex = 0;
+        let completedTurnIndex = -1;
         let currentChunks: Uint8Array[] = [];
         let sessionObj: any = null;
+        let sessionPromiseRef: Promise<any> | null = null;
+        let connectTimer: number | null = null;
         let turnTimer: number | null = null;
         let setupTimer: number | null = null;
+        let flushTimer: number | null = null;
 
-        const finish = (errorReason?: string) => {
-            if (settled) return;
-            settled = true;
+        const clearAllTimers = () => {
+            if (connectTimer !== null) {
+                window.clearTimeout(connectTimer);
+                connectTimer = null;
+            }
             if (turnTimer !== null) {
                 window.clearTimeout(turnTimer);
                 turnTimer = null;
@@ -164,6 +171,16 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                 window.clearTimeout(setupTimer);
                 setupTimer = null;
             }
+            if (flushTimer !== null) {
+                window.clearTimeout(flushTimer);
+                flushTimer = null;
+            }
+        };
+
+        const finish = (errorReason?: string) => {
+            if (settled) return;
+            settled = true;
+            clearAllTimers();
             try {
                 sessionObj?.close?.();
             } catch {
@@ -173,8 +190,34 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
             resolve({ pcmByKey, errorReason });
         };
 
+        const completeCurrentTurn = () => {
+            if (settled || completedTurnIndex === currentIndex) return;
+            completedTurnIndex = currentIndex;
+            if (turnTimer !== null) {
+                window.clearTimeout(turnTimer);
+                turnTimer = null;
+            }
+            if (flushTimer !== null) {
+                window.clearTimeout(flushTimer);
+                flushTimer = null;
+            }
+
+            const merged = concatUint8Chunks(currentChunks);
+            const currentItem = items[currentIndex];
+            if (currentItem && merged.byteLength >= 3200) {
+                pcmByKey.set(currentItem.key, merged);
+                xiaoJiaRenLivePcmCache.set(`${voiceName}::${currentItem.text}`, merged);
+                onClipReady?.(currentItem.key, merged);
+            }
+            if (currentIndex + 1 < items.length) {
+                void sendTurnAt(currentIndex + 1);
+            } else {
+                finish();
+            }
+        };
+
         const sendTurnAt = async (idx: number) => {
-            if (settled || isCancelled() || !sessionObj) {
+            if (settled || isCancelled()) {
                 finish();
                 return;
             }
@@ -182,12 +225,25 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                 finish();
                 return;
             }
+            if (!sessionObj && sessionPromiseRef) {
+                try {
+                    sessionObj = await sessionPromiseRef;
+                } catch (err: any) {
+                    finish(err?.message || 'Live Session 等待逾時');
+                    return;
+                }
+            }
+            if (settled || isCancelled() || !sessionObj) {
+                finish('Live Session 尚未就緒');
+                return;
+            }
+
             currentIndex = idx;
             currentChunks = [];
             if (turnTimer !== null) window.clearTimeout(turnTimer);
             turnTimer = window.setTimeout(() => {
-                finish(`模型 ${modelName} 回應逾時`);
-            }, 11000);
+                finish(`模型 ${modelName} 語音生成逾時`);
+            }, 9000);
 
             try {
                 await sessionObj.sendClientContent({
@@ -208,9 +264,15 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
             }
         };
 
+        connectTimer = window.setTimeout(() => {
+            if (!startedSending && !settled) {
+                finish(`模型 ${modelName} 握手逾時`);
+            }
+        }, 4500);
+
         try {
             const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
-            const sessionPromise = ai.live.connect({
+            sessionPromiseRef = ai.live.connect({
                 model: modelName,
                 config: {
                     responseModalities: [Modality.AUDIO],
@@ -222,7 +284,9 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                 callbacks: {
                     onopen: async () => {
                         try {
-                            sessionObj = await sessionPromise;
+                            if (sessionPromiseRef) {
+                                sessionObj = await sessionPromiseRef;
+                            }
                         } catch (err: any) {
                             finish(err?.message || 'Live Session 建立失敗');
                             return;
@@ -234,9 +298,13 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                         setupTimer = window.setTimeout(() => {
                             if (!startedSending && !settled) {
                                 startedSending = true;
+                                if (connectTimer !== null) {
+                                    window.clearTimeout(connectTimer);
+                                    connectTimer = null;
+                                }
                                 void sendTurnAt(0);
                             }
-                        }, 1000);
+                        }, 600);
                     },
                     onmessage: (message: LiveServerMessage) => {
                         if (settled) return;
@@ -248,6 +316,10 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                             if (setupTimer !== null) {
                                 window.clearTimeout(setupTimer);
                                 setupTimer = null;
+                            }
+                            if (connectTimer !== null) {
+                                window.clearTimeout(connectTimer);
+                                connectTimer = null;
                             }
                             startedSending = true;
                             void sendTurnAt(0);
@@ -263,21 +335,11 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                         }
 
                         if (message.serverContent?.turnComplete) {
-                            if (turnTimer !== null) {
-                                window.clearTimeout(turnTimer);
-                                turnTimer = null;
-                            }
-                            const merged = concatUint8Chunks(currentChunks);
-                            const currentItem = items[currentIndex];
-                            if (currentItem && merged.byteLength >= 3200) {
-                                pcmByKey.set(currentItem.key, merged);
-                                xiaoJiaRenLivePcmCache.set(`${voiceName}::${currentItem.text}`, merged);
-                            }
-                            if (currentIndex + 1 < items.length) {
-                                void sendTurnAt(currentIndex + 1);
-                            } else {
-                                finish();
-                            }
+                            completeCurrentTurn();
+                        } else if (message.serverContent?.generationComplete && currentChunks.length > 0 && flushTimer === null) {
+                            flushTimer = window.setTimeout(() => {
+                                completeCurrentTurn();
+                            }, 200);
                         }
                     },
                     onerror: (e: any) => {
@@ -285,6 +347,16 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                     },
                     onclose: (e: CloseEvent) => {
                         if (settled) return;
+                        // Save partial final turn audio if connection closed cleanly after sending audio
+                        if (currentChunks.length > 0 && completedTurnIndex !== currentIndex) {
+                            const merged = concatUint8Chunks(currentChunks);
+                            const currentItem = items[currentIndex];
+                            if (currentItem && merged.byteLength >= 3200) {
+                                pcmByKey.set(currentItem.key, merged);
+                                xiaoJiaRenLivePcmCache.set(`${voiceName}::${currentItem.text}`, merged);
+                                onClipReady?.(currentItem.key, merged);
+                            }
+                        }
                         if (pcmByKey.size >= items.length) {
                             finish();
                         } else {
@@ -293,6 +365,22 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                     },
                 },
             });
+            sessionPromiseRef
+                .then((sess) => {
+                    sessionObj = sess;
+                    if (settled) {
+                        try {
+                            sess?.close?.();
+                        } catch {
+                            // Ignore
+                        }
+                    }
+                })
+                .catch((err: any) => {
+                    if (!settled) {
+                        finish(err?.message || 'Live API 連線被拒');
+                    }
+                });
         } catch (err: any) {
             finish(err?.message || 'Live 初始化失敗');
         }
@@ -698,6 +786,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const fetchXiaoJiaRenVoicePcm = useCallback(async (
         items: Array<{ key: VoiceScriptKey; text: string }>,
         isCancelled: () => boolean,
+        onClipReady?: (key: VoiceScriptKey, pcm: Uint8Array) => void,
     ): Promise<{
         pcmByKey: Map<VoiceScriptKey, Uint8Array>;
         voiceLabel: string;
@@ -716,6 +805,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             const cached = xiaoJiaRenLivePcmCache.get(`${voiceCfg.voiceName}::${item.text}`);
             if (cached) {
                 pcmByKey.set(item.key, cached);
+                onClipReady?.(item.key, cached);
             } else {
                 missingItems.push(item);
             }
@@ -742,6 +832,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     personaHint,
                     items: [...missingItems],
                     isCancelled,
+                    onClipReady,
                 });
                 batchRes.pcmByKey.forEach((pcm, k) => {
                     pcmByKey.set(k, pcm);
@@ -762,45 +853,52 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             if (isCancelled() || missingItems.length === 0) break;
         }
 
+        const ttsBackupModels = ['gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview'];
         if (!isCancelled() && missingItems.length > 0) {
             for (const item of [...missingItems]) {
+                let done = false;
                 for (const key of apiKeys) {
-                    if (isCancelled()) break;
-                    try {
-                        const ai = new GoogleGenAI({ apiKey: key });
-                        const response = await ai.models.generateContent({
-                            model: 'gemini-2.5-flash-preview-tts',
-                            contents: [
-                                {
-                                    role: 'user',
-                                    parts: [
-                                        {
-                                            text: `請用溫暖自然、像家人在客廳提醒的台灣國語口吻唸出：\n${item.text}`,
+                    for (const ttsModel of ttsBackupModels) {
+                        if (isCancelled()) break;
+                        try {
+                            const ai = new GoogleGenAI({ apiKey: key });
+                            const response = await ai.models.generateContent({
+                                model: ttsModel,
+                                contents: [
+                                    {
+                                        role: 'user',
+                                        parts: [
+                                            {
+                                                text: `請用溫暖自然、像家人在客廳提醒的台灣國語口吻唸出：\n${item.text}`,
+                                            },
+                                        ],
+                                    },
+                                ],
+                                config: {
+                                    responseModalities: [Modality.AUDIO],
+                                    temperature: 0.4,
+                                    speechConfig: {
+                                        voiceConfig: {
+                                            prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName },
                                         },
-                                    ],
-                                },
-                            ],
-                            config: {
-                                responseModalities: [Modality.AUDIO],
-                                temperature: 0.4,
-                                speechConfig: {
-                                    voiceConfig: {
-                                        prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName },
                                     },
                                 },
-                            },
-                        });
-                        const inlinePart = response.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-                        if (inlinePart?.data) {
-                            const bytes = base64ToBytes(inlinePart.data);
-                            const pcm = bytes.byteLength >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 ? bytes.subarray(44) : bytes;
-                            pcmByKey.set(item.key, pcm);
-                            xiaoJiaRenLivePcmCache.set(`${voiceCfg.voiceName}::${item.text}`, pcm);
-                            break;
+                            });
+                            const inlinePart = response.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+                            if (inlinePart?.data) {
+                                const bytes = base64ToBytes(inlinePart.data);
+                                const pcm = bytes.byteLength >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 ? bytes.subarray(44) : bytes;
+                                pcmByKey.set(item.key, pcm);
+                                xiaoJiaRenLivePcmCache.set(`${voiceCfg.voiceName}::${item.text}`, pcm);
+                                onClipReady?.(item.key, pcm);
+                                done = true;
+                                break;
+                            }
+                        } catch (err: any) {
+                            lastError = err?.message || lastError;
                         }
-                    } catch (err: any) {
-                        lastError = err?.message || lastError;
                     }
+                    if (done) break;
                 }
             }
         }
@@ -853,34 +951,37 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
 
         const isCancelled = () => preloadEpochRef.current !== epoch || (ctx.state as AudioContextState) === 'closed';
+        let loadedCount = 0;
+
+        const handleClipReady = (key: VoiceScriptKey, pcm: Uint8Array) => {
+            if (key !== 'timeout' && key !== 'moved' && key !== 'midway' && key !== 'dismiss') return;
+            void decodeAudioData(pcm, ctx, 24000, 1)
+                .then((buffer) => {
+                    if (isCancelled()) return;
+                    if (!voiceBuffersRef.current[key]) {
+                        loadedCount += 1;
+                    }
+                    voiceBuffersRef.current[key] = buffer;
+                    if (loadedCount === scriptMap.length) {
+                        setVoiceStatusText(`🎙️ 已載入「小家人 (${voiceLabel})」同款真人語音`);
+                    } else {
+                        setVoiceStatusText(`🎙️ 正在載入「小家人 (${voiceLabel})」真人語音 (${loadedCount}/${scriptMap.length})...`);
+                    }
+                })
+                .catch(() => {});
+        };
 
         try {
-            const res = await fetchXiaoJiaRenVoicePcm(scriptMap, isCancelled);
+            const res = await fetchXiaoJiaRenVoicePcm(scriptMap, isCancelled, handleClipReady);
             if (isCancelled()) return;
             if (!res.hasApiKey) {
                 setVoiceStatusText('🔊 未設定 Gemini Key，目前啟用「警示音＋系統語音」提醒');
                 return;
             }
 
-            let loadedCount = 0;
-            for (const item of scriptMap) {
-                const pcm = res.pcmByKey.get(item.key);
-                if (!pcm) continue;
-                try {
-                    const buffer = await decodeAudioData(pcm, ctx, 24000, 1);
-                    if (isCancelled()) return;
-                    if (item.key === 'timeout' || item.key === 'moved' || item.key === 'midway' || item.key === 'dismiss') {
-                        voiceBuffersRef.current[item.key] = buffer;
-                        loadedCount += 1;
-                    }
-                } catch {
-                    // Ignore decode failure
-                }
-            }
-
-            if (loadedCount === scriptMap.length) {
+            if (res.pcmByKey.size === scriptMap.length) {
                 setVoiceStatusText(`🎙️ 已載入「小家人 (${res.voiceLabel})」同款真人語音`);
-            } else if (loadedCount > 0) {
+            } else if (res.pcmByKey.size > 0) {
                 setVoiceStatusText(`🎙️ 已載入部分「小家人 (${res.voiceLabel})」真人語音`);
             } else {
                 const shortErr = res.lastError ? `（${res.lastError.slice(0, 48)}）` : '';
