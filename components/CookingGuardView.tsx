@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { GoogleGenAI, Modality } from '@google/genai';
+import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { useApp } from '../contexts/AppContext';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { base64ToBytes, decodeAudioData } from '../utils/audioUtils';
 import { loadFamilyMemory } from '../utils/familyMemory';
-import { parseApiKeys } from '../utils/liveHelpers';
-import { findVoiceOption, loadXiaoJiaRenVoiceConfig } from '../utils/voices';
+import { getLiveModelCandidates, parseApiKeys } from '../utils/liveHelpers';
+import { findVoiceOption, loadXiaoJiaRenVoiceConfig, XIAOJIAREN_PERSONAS } from '../utils/voices';
 import RecordingDimOverlay from './RecordingDimOverlay';
 
 const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
@@ -108,29 +108,199 @@ const isVoiceDismissCommand = (rawTranscript: string): boolean => {
     );
 };
 
-/**
- * Decodes Gemini TTS response audio (WAV container or 24kHz mono Int16 PCM) into an AudioBuffer.
- */
-const decodeGeminiTtsBuffer = async (
-    base64Data: string,
-    mimeType: string | undefined,
-    ctx: AudioContext,
-): Promise<AudioBuffer> => {
-    const bytes = base64ToBytes(base64Data);
-    const isWavHeader =
-        bytes.length >= 4 &&
-        bytes[0] === 0x52 &&
-        bytes[1] === 0x49 &&
-        bytes[2] === 0x46 &&
-        bytes[3] === 0x46;
+type VoiceScriptKey = 'timeout' | 'moved' | 'midway' | 'dismiss' | 'preview';
 
-    if (isWavHeader || mimeType?.toLowerCase().includes('wav')) {
-        return await ctx.decodeAudioData(bytes.buffer.slice(0));
+const xiaoJiaRenLivePcmCache = new Map<string, Uint8Array>();
+
+const concatUint8Chunks = (chunks: Uint8Array[]): Uint8Array => {
+    const total = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+    const evenTotal = total - (total % 2);
+    const merged = new Uint8Array(evenTotal);
+    let offset = 0;
+    for (const chunk of chunks) {
+        const remaining = evenTotal - offset;
+        if (remaining <= 0) break;
+        const slice = chunk.byteLength > remaining ? chunk.subarray(0, remaining) : chunk;
+        merged.set(slice, offset);
+        offset += slice.byteLength;
     }
-
-    const evenBytes = bytes.byteLength % 2 === 0 ? bytes : bytes.slice(0, bytes.byteLength - 1);
-    return await decodeAudioData(evenBytes, ctx, 24000, 1);
+    return merged;
 };
+
+/**
+ * Generates XiaoJiaRen natural human voice clips via the exact same Gemini Live Native Audio API
+ * used by ChatView, using one short-lived session sequentially across all requested phrases.
+ */
+const synthesizeBatchWithXiaoJiaRenLive = (params: {
+    apiKey: string;
+    modelName: string;
+    voiceName: string;
+    personaHint?: string;
+    items: Array<{ key: VoiceScriptKey; text: string }>;
+    isCancelled: () => boolean;
+}): Promise<{ pcmByKey: Map<VoiceScriptKey, Uint8Array>; errorReason?: string }> => {
+    const { apiKey, modelName, voiceName, personaHint, items, isCancelled } = params;
+    return new Promise((resolve) => {
+        const pcmByKey = new Map<VoiceScriptKey, Uint8Array>();
+        if (items.length === 0 || isCancelled()) {
+            resolve({ pcmByKey });
+            return;
+        }
+
+        let settled = false;
+        let startedSending = false;
+        let currentIndex = 0;
+        let currentChunks: Uint8Array[] = [];
+        let sessionObj: any = null;
+        let turnTimer: number | null = null;
+        let setupTimer: number | null = null;
+
+        const finish = (errorReason?: string) => {
+            if (settled) return;
+            settled = true;
+            if (turnTimer !== null) {
+                window.clearTimeout(turnTimer);
+                turnTimer = null;
+            }
+            if (setupTimer !== null) {
+                window.clearTimeout(setupTimer);
+                setupTimer = null;
+            }
+            try {
+                sessionObj?.close?.();
+            } catch {
+                // Ignore
+            }
+            sessionObj = null;
+            resolve({ pcmByKey, errorReason });
+        };
+
+        const sendTurnAt = async (idx: number) => {
+            if (settled || isCancelled() || !sessionObj) {
+                finish();
+                return;
+            }
+            if (idx >= items.length) {
+                finish();
+                return;
+            }
+            currentIndex = idx;
+            currentChunks = [];
+            if (turnTimer !== null) window.clearTimeout(turnTimer);
+            turnTimer = window.setTimeout(() => {
+                finish(`模型 ${modelName} 回應逾時`);
+            }, 11000);
+
+            try {
+                await sessionObj.sendClientContent({
+                    turns: [
+                        {
+                            role: 'user',
+                            parts: [
+                                {
+                                    text: `請用小家人親切自然、像真人在廚房旁叮嚀的台灣國語口吻，原原本本唸出以下這句話（勿加開場白或回答）：\n「${items[idx].text}」`,
+                                },
+                            ],
+                        },
+                    ],
+                    turnComplete: true,
+                });
+            } catch (err: any) {
+                finish(err?.message || '發送語音合成指令失敗');
+            }
+        };
+
+        try {
+            const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+            const sessionPromise = ai.live.connect({
+                model: modelName,
+                config: {
+                    responseModalities: [Modality.AUDIO],
+                    speechConfig: {
+                        voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                    },
+                    systemInstruction: `你是溫柔體貼的居家 AI 夥伴「小家人」。當使用者請你唸出提醒台詞時，請直接用自然、溫暖、富有人情味的台灣國語（zh-TW）真人語氣唸出引號內的內容即可，絕對不要多說「好的」、「沒問題」或任何多餘字句。${personaHint ? `\n語氣風格：${personaHint}` : ''}`,
+                },
+                callbacks: {
+                    onopen: async () => {
+                        try {
+                            sessionObj = await sessionPromise;
+                        } catch (err: any) {
+                            finish(err?.message || 'Live Session 建立失敗');
+                            return;
+                        }
+                        if (settled || isCancelled()) {
+                            finish();
+                            return;
+                        }
+                        setupTimer = window.setTimeout(() => {
+                            if (!startedSending && !settled) {
+                                startedSending = true;
+                                void sendTurnAt(0);
+                            }
+                        }, 1000);
+                    },
+                    onmessage: (message: LiveServerMessage) => {
+                        if (settled) return;
+                        if (isCancelled()) {
+                            finish();
+                            return;
+                        }
+                        if (message.setupComplete && !startedSending) {
+                            if (setupTimer !== null) {
+                                window.clearTimeout(setupTimer);
+                                setupTimer = null;
+                            }
+                            startedSending = true;
+                            void sendTurnAt(0);
+                        }
+
+                        const parts = message.serverContent?.modelTurn?.parts;
+                        if (parts && parts.length > 0) {
+                            for (const part of parts) {
+                                if (part.inlineData?.data) {
+                                    currentChunks.push(base64ToBytes(part.inlineData.data));
+                                }
+                            }
+                        }
+
+                        if (message.serverContent?.turnComplete) {
+                            if (turnTimer !== null) {
+                                window.clearTimeout(turnTimer);
+                                turnTimer = null;
+                            }
+                            const merged = concatUint8Chunks(currentChunks);
+                            const currentItem = items[currentIndex];
+                            if (currentItem && merged.byteLength >= 3200) {
+                                pcmByKey.set(currentItem.key, merged);
+                                xiaoJiaRenLivePcmCache.set(`${voiceName}::${currentItem.text}`, merged);
+                            }
+                            if (currentIndex + 1 < items.length) {
+                                void sendTurnAt(currentIndex + 1);
+                            } else {
+                                finish();
+                            }
+                        }
+                    },
+                    onerror: (e: any) => {
+                        finish(e?.message || 'WebSocket 連線異常');
+                    },
+                    onclose: (e: CloseEvent) => {
+                        if (settled) return;
+                        if (pcmByKey.size >= items.length) {
+                            finish();
+                        } else {
+                            finish(e?.reason || `連線關閉 (Code ${e?.code || 0})`);
+                        }
+                    },
+                },
+            });
+        } catch (err: any) {
+            finish(err?.message || 'Live 初始化失敗');
+        }
+    });
+};
+
 
 /**
  * Computes Haversine distance in meters between two WGS84 coordinates.
@@ -189,6 +359,8 @@ const CookingGuardView: React.FC = () => {
     const [gpsStatusText, setGpsStatusText] = useState<string>('');
     const [voiceStatusText, setVoiceStatusText] = useState<string>('');
     const [voiceListenStatusText, setVoiceListenStatusText] = useState<string>('');
+    const [previewVoiceNotice, setPreviewVoiceNotice] = useState<string>('');
+    const [isTestingVoice, setIsTestingVoice] = useState<boolean>(false);
     const [completionMessage, setCompletionMessage] = useState<string | null>(null);
 
     // Timing & hardware refs
@@ -219,7 +391,8 @@ const CookingGuardView: React.FC = () => {
         timeout: AudioBuffer | null;
         moved: AudioBuffer | null;
         midway: AudioBuffer | null;
-    }>({ timeout: null, moved: null, midway: null });
+        dismiss: AudioBuffer | null;
+    }>({ timeout: null, moved: null, midway: null, dismiss: null });
 
     const activeTask = COOK_TASK_PRESETS.find((t) => t.id === selectedTaskId) || COOK_TASK_PRESETS[0];
 
@@ -441,28 +614,139 @@ const CookingGuardView: React.FC = () => {
         }
     }, [speakSystemFallback, stopVoicePlayback]);
 
+    const fetchXiaoJiaRenVoicePcm = useCallback(async (
+        items: Array<{ key: VoiceScriptKey; text: string }>,
+        isCancelled: () => boolean,
+    ): Promise<{
+        pcmByKey: Map<VoiceScriptKey, Uint8Array>;
+        voiceLabel: string;
+        lastError?: string;
+        hasApiKey: boolean;
+    }> => {
+        const voiceCfg = loadXiaoJiaRenVoiceConfig();
+        const voiceOption = findVoiceOption(voiceCfg.voiceName);
+        const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : voiceCfg.voiceName;
+        const personaPreset = XIAOJIAREN_PERSONAS.find((p) => p.id === voiceCfg.personaId);
+        const personaHint = [personaPreset?.promptDirective, voiceCfg.customStyleNote].filter(Boolean).join(' ');
+
+        const pcmByKey = new Map<VoiceScriptKey, Uint8Array>();
+        const missingItems: Array<{ key: VoiceScriptKey; text: string }> = [];
+        for (const item of items) {
+            const cached = xiaoJiaRenLivePcmCache.get(`${voiceCfg.voiceName}::${item.text}`);
+            if (cached) {
+                pcmByKey.set(item.key, cached);
+            } else {
+                missingItems.push(item);
+            }
+        }
+
+        const apiKeys = parseApiKeys(settings.apiKeys?.gemini);
+        if (missingItems.length === 0) {
+            return { pcmByKey, voiceLabel, hasApiKey: apiKeys.length > 0 };
+        }
+        if (apiKeys.length === 0) {
+            return { pcmByKey, voiceLabel, hasApiKey: false };
+        }
+
+        const liveCandidates = getLiveModelCandidates(settings.geminiLiveModel);
+        let lastError = '';
+
+        // 1. Primary: Exact same Gemini Live Native Audio engine used by 小家人 (ChatView)
+        for (const key of apiKeys) {
+            for (const modelName of liveCandidates) {
+                if (isCancelled() || missingItems.length === 0) break;
+                const batchRes = await synthesizeBatchWithXiaoJiaRenLive({
+                    apiKey: key,
+                    modelName,
+                    voiceName: voiceCfg.voiceName,
+                    personaHint,
+                    items: [...missingItems],
+                    isCancelled,
+                });
+                batchRes.pcmByKey.forEach((pcm, k) => {
+                    pcmByKey.set(k, pcm);
+                });
+                // Remove resolved items from remaining queue
+                for (let idx = missingItems.length - 1; idx >= 0; idx -= 1) {
+                    if (pcmByKey.has(missingItems[idx].key)) {
+                        missingItems.splice(idx, 1);
+                    }
+                }
+                if (missingItems.length === 0) {
+                    return { pcmByKey, voiceLabel, hasApiKey: true };
+                }
+                if (batchRes.errorReason) {
+                    lastError = `${modelName}: ${batchRes.errorReason}`;
+                    console.warn(`[CookingGuardLiveVoice] ${lastError}`);
+                }
+            }
+            if (isCancelled() || missingItems.length === 0) break;
+        }
+
+        // 2. Secondary sequential backup: gemini-2.5-flash-preview-tts (avoids 429 burst vs Promise.all)
+        if (!isCancelled() && missingItems.length > 0) {
+            for (const item of [...missingItems]) {
+                for (const key of apiKeys) {
+                    if (isCancelled()) break;
+                    try {
+                        const ai = new GoogleGenAI({ apiKey: key });
+                        const response = await ai.models.generateContent({
+                            model: 'gemini-2.5-flash-preview-tts',
+                            contents: [
+                                {
+                                    role: 'user',
+                                    parts: [
+                                        {
+                                            text: `請用溫暖自然、像家人在客廳提醒的台灣國語口吻唸出：\n${item.text}`,
+                                        },
+                                    ],
+                                },
+                            ],
+                            config: {
+                                responseModalities: [Modality.AUDIO],
+                                temperature: 0.4,
+                                speechConfig: {
+                                    voiceConfig: {
+                                        prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName },
+                                    },
+                                },
+                            },
+                        });
+                        const inlinePart = response.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+                        if (inlinePart?.data) {
+                            const bytes = base64ToBytes(inlinePart.data);
+                            const pcm = bytes.byteLength >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 ? bytes.subarray(44) : bytes;
+                            pcmByKey.set(item.key, pcm);
+                            xiaoJiaRenLivePcmCache.set(`${voiceCfg.voiceName}::${item.text}`, pcm);
+                            break;
+                        }
+                    } catch (err: any) {
+                        lastError = err?.message || lastError;
+                    }
+                }
+            }
+        }
+
+        return { pcmByKey, voiceLabel, lastError, hasApiKey: true };
+    }, [settings.apiKeys?.gemini, settings.geminiLiveModel]);
+
     const preloadXiaoJiaRenVoices = useCallback(async (
         ctx: AudioContext,
         taskLabel: string,
         withMovementGuard: boolean,
         withMidway: boolean,
+        withVoiceDismiss: boolean,
     ) => {
         const epoch = ++preloadEpochRef.current;
-        const apiKeys = parseApiKeys(settings.apiKeys?.gemini);
-        if (apiKeys.length === 0) {
-            setVoiceStatusText('🔊 未設定 Gemini Key，啟用「警示音＋系統語音」提醒');
-            return;
-        }
-
         const voiceCfg = loadXiaoJiaRenVoiceConfig();
         const voiceOption = findVoiceOption(voiceCfg.voiceName);
         const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : voiceCfg.voiceName;
         const nickname = loadFamilyMemory().userNickname?.trim();
         const greeting = nickname ? `${nickname}，` : '';
 
-        setVoiceStatusText(`⏳ 正在預載「小家人 (${voiceLabel})」真人語音提醒...`);
+        setVoiceStatusText(`⏳ 正在連接「小家人 (${voiceLabel})」真人語音中...`);
 
-        const scriptMap: Array<{ key: 'timeout' | 'moved' | 'midway'; text: string }> = [
+        const scriptMap: Array<{ key: VoiceScriptKey; text: string }> = [
             {
                 key: 'timeout',
                 text: `${greeting}提醒你喔！廚房的${taskLabel}已經到達預定時間了，快點過去檢查爐台火源並確認安全喔！`,
@@ -483,75 +767,123 @@ const CookingGuardView: React.FC = () => {
             });
         }
 
-        const synthesizeOne = async (text: string): Promise<AudioBuffer | null> => {
-            for (const key of apiKeys) {
-                if (preloadEpochRef.current !== epoch || ctx.state === 'closed') return null;
-                try {
-                    const ai = new GoogleGenAI({ apiKey: key });
-                    const response = await ai.models.generateContent({
-                        model: 'gemini-2.5-flash-preview-tts',
-                        contents: [
-                            {
-                                role: 'user',
-                                parts: [
-                                    {
-                                        text: `請用溫暖自然、關懷長輩或家人的台灣國語（zh-TW）生活口吻直接唸出以下提醒，不要增減文字：\n${text}`,
-                                    },
-                                ],
-                            },
-                        ],
-                        config: {
-                            responseModalities: [Modality.AUDIO],
-                            temperature: 0.4,
-                            speechConfig: {
-                                voiceConfig: {
-                                    prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName },
-                                },
-                            },
-                        },
-                    });
+        if (withVoiceDismiss) {
+            scriptMap.push({
+                key: 'dismiss',
+                text: `${greeting}好的，小家人已經幫你解除看火守護囉，端鍋子的時候記得小心燙喔！`,
+            });
+        }
 
-                    const parts = response.candidates?.[0]?.content?.parts;
-                    const inlinePart = parts?.find((p) => p.inlineData?.data)?.inlineData;
-                    if (!inlinePart?.data) continue;
-                    if (preloadEpochRef.current !== epoch || (ctx.state as AudioContextState) === 'closed') return null;
-                    return await decodeGeminiTtsBuffer(inlinePart.data, inlinePart.mimeType, ctx);
-                } catch {
-                    // Try next API key or fall back cleanly without blocking Cooking Guard
-                }
-            }
-            return null;
-        };
+        const isCancelled = () => preloadEpochRef.current !== epoch || (ctx.state as AudioContextState) === 'closed';
 
         try {
-            const loadedBuffers = await Promise.all(
-                scriptMap.map(async (item) => ({
-                    key: item.key,
-                    buffer: await synthesizeOne(item.text),
-                }))
-            );
-
-            if (preloadEpochRef.current !== epoch || ctx.state === 'closed') return;
+            const res = await fetchXiaoJiaRenVoicePcm(scriptMap, isCancelled);
+            if (isCancelled()) return;
+            if (!res.hasApiKey) {
+                setVoiceStatusText('🔊 未設定 Gemini Key，目前啟用「警示音＋系統語音」提醒');
+                return;
+            }
 
             let loadedCount = 0;
-            loadedBuffers.forEach(({ key, buffer }) => {
-                voiceBuffersRef.current[key] = buffer;
-                if (buffer) loadedCount += 1;
-            });
+            for (const item of scriptMap) {
+                const pcm = res.pcmByKey.get(item.key);
+                if (!pcm) continue;
+                try {
+                    const buffer = await decodeAudioData(pcm, ctx, 24000, 1);
+                    if (isCancelled()) return;
+                    if (item.key === 'timeout' || item.key === 'moved' || item.key === 'midway' || item.key === 'dismiss') {
+                        voiceBuffersRef.current[item.key] = buffer;
+                        loadedCount += 1;
+                    }
+                } catch {
+                    // Ignore decode failure
+                }
+            }
 
             if (loadedCount === scriptMap.length) {
-                setVoiceStatusText(`🎙️ 已預載「小家人 (${voiceLabel})」真人語音（離線自動切系統語音備援）`);
+                setVoiceStatusText(`🎙️ 已載入「小家人 (${res.voiceLabel})」同款真人語音`);
             } else if (loadedCount > 0) {
-                setVoiceStatusText(`🎙️ 已預載部分「小家人 (${voiceLabel})」語音（其餘使用系統語音備援）`);
+                setVoiceStatusText(`🎙️ 已載入部分「小家人 (${res.voiceLabel})」真人語音`);
             } else {
-                setVoiceStatusText('🔊 雲端語音暫時無法預載，已自動啟用「警示音＋系統語音」雙重備援');
+                const shortErr = res.lastError ? `（${res.lastError.slice(0, 48)}）` : '';
+                setVoiceStatusText(`⚠️ 小家人真人語音載入失敗${shortErr}，暫以系統語音備援`);
             }
         } catch {
             if (preloadEpochRef.current === epoch) {
-                setVoiceStatusText('🔊 雲端語音暫時無法預載，已自動啟用「警示音＋系統語音」雙重備援');
+                setVoiceStatusText('⚠️ 小家人真人語音載入失敗，已自動切換系統語音備援');
             }
         }
-    }, [settings.apiKeys?.gemini]);
+    }, [fetchXiaoJiaRenVoicePcm]);
+
+    const handlePreviewXiaoJiaRenVoice = async () => {
+        if (isTestingVoice) return;
+        setIsTestingVoice(true);
+        setPreviewVoiceNotice('⏳ 正在連線「小家人」真人語音試聽...');
+
+        // Unlock audio context synchronously inside button tap (required for iOS Safari)
+        let previewCtx: AudioContext | null = null;
+        try {
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            previewCtx = new AudioCtx();
+            if (previewCtx.state === 'suspended') {
+                await previewCtx.resume();
+            }
+        } catch {
+            setPreviewVoiceNotice('⚠️ 瀏覽器阻擋音效播放，請檢查靜音鍵或音量');
+            setIsTestingVoice(false);
+            return;
+        }
+
+        const nickname = loadFamilyMemory().userNickname?.trim();
+        const greeting = nickname ? `${nickname}，` : '';
+        const previewText = `${greeting}哈囉！我是小家人，廚房看火交給我幫你一起留意，時間到我會用這個聲音溫柔叫你喔！`;
+
+        try {
+            const res = await fetchXiaoJiaRenVoicePcm(
+                [{ key: 'preview', text: previewText }],
+                () => !previewCtx || (previewCtx.state as AudioContextState) === 'closed'
+            );
+
+            if (!res.hasApiKey) {
+                setPreviewVoiceNotice('⚠️ 尚未設定 Gemini API Key，請先於左側設定填入後方可啟用小家人真人語音');
+                void previewCtx.close().catch(() => {});
+                setIsTestingVoice(false);
+                return;
+            }
+
+            const pcm = res.pcmByKey.get('preview');
+            if (!pcm) {
+                const errHint = res.lastError ? `（${res.lastError.slice(0, 48)}）` : '';
+                setPreviewVoiceNotice(`⚠️ 小家人連線失敗${errHint}，改播系統預設備援語音`);
+                void previewCtx.close().catch(() => {});
+                speakSystemFallback(previewText, false);
+                setIsTestingVoice(false);
+                return;
+            }
+
+            const buf = await decodeAudioData(pcm, previewCtx, 24000, 1);
+            const source = previewCtx.createBufferSource();
+            const gain = previewCtx.createGain();
+            source.buffer = buf;
+            gain.gain.value = 1.25;
+            source.connect(gain);
+            gain.connect(previewCtx.destination);
+            source.onended = () => {
+                if (previewCtx && previewCtx.state !== 'closed') {
+                    void previewCtx.close().catch(() => {});
+                }
+            };
+            source.start();
+            setPreviewVoiceNotice(`🎙️ 正在試聽「小家人 (${res.voiceLabel})」真人語音！`);
+        } catch {
+            if (previewCtx && (previewCtx.state as AudioContextState) !== 'closed') {
+                void previewCtx.close().catch(() => {});
+            }
+            setPreviewVoiceNotice('⚠️ 試聽過程發生錯誤，請檢查網路後重試');
+        } finally {
+            setIsTestingVoice(false);
+        }
+    };
 
     const playSirenBurst = useCallback(() => {
         try {
@@ -616,7 +948,7 @@ const CookingGuardView: React.FC = () => {
         alarmLoopRef.current = window.setInterval(fireOnce, 9500);
     }, [activeTask.label, movementDistanceMeters, playSirenBurst, playVoiceAlert, stopAlarmLoop]);
 
-    const teardownHardware = useCallback(() => {
+    const teardownHardware = useCallback((preserveAudioContext = false) => {
         preloadEpochRef.current += 1;
 
         if (timerIntervalRef.current !== null) {
@@ -635,7 +967,7 @@ const CookingGuardView: React.FC = () => {
             geoWatchIdRef.current = null;
         }
         homeCoordsRef.current = null;
-        voiceBuffersRef.current = { timeout: null, moved: null, midway: null };
+        voiceBuffersRef.current = { timeout: null, moved: null, midway: null, dismiss: null };
 
         try {
             silentOscRef.current?.stop();
@@ -647,7 +979,7 @@ const CookingGuardView: React.FC = () => {
         silentOscRef.current = null;
         silentGainRef.current = null;
 
-        if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        if (!preserveAudioContext && audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
             void audioCtxRef.current.close().catch(() => {});
             audioCtxRef.current = null;
         }
@@ -821,7 +1153,13 @@ const CookingGuardView: React.FC = () => {
         setVoiceListenStatusText('');
 
         if (createdCtx) {
-            void preloadXiaoJiaRenVoices(createdCtx, activeTask.label, enableMovementGuard, enableMidwayCheckIn);
+            void preloadXiaoJiaRenVoices(
+                createdCtx,
+                activeTask.label,
+                enableMovementGuard,
+                enableMidwayCheckIn,
+                enableVoiceDismiss
+            );
         } else {
             setVoiceStatusText('🔊 啟用「警示音＋系統語音」雙重提醒');
         }
@@ -865,7 +1203,13 @@ const CookingGuardView: React.FC = () => {
     }, [enableMovementGuard, enableVoiceDismiss, evaluateGpsReading, isRunning, startVoiceDismissListener, triggerEmergencyAlarm]);
 
     const handleConfirmStoveOff = useCallback((source: 'button' | 'voice' = 'button', spokenText?: string) => {
-        teardownHardware();
+        const dismissBuffer = source === 'voice' ? voiceBuffersRef.current.dismiss : null;
+        const activeCtx = audioCtxRef.current;
+        const canPlayXiaoJiaRenGoodbye = Boolean(
+            dismissBuffer && activeCtx && (activeCtx.state as AudioContextState) !== 'closed'
+        );
+
+        teardownHardware(canPlayXiaoJiaRenGoodbye);
         setIsRunning(false);
         setAlarmReason(null);
         setMovedDistanceMeters(null);
@@ -878,6 +1222,32 @@ const CookingGuardView: React.FC = () => {
             setCompletionMessage(
                 `✅ 已聽見「${spokenText || '關火指令'}」，透過語音確認關閉瓦斯爐並解除守護～端鍋時記得小心燙！`
             );
+            if (canPlayXiaoJiaRenGoodbye && dismissBuffer && activeCtx) {
+                try {
+                    if (activeCtx.state === 'suspended') {
+                        void activeCtx.resume();
+                    }
+                    const src = activeCtx.createBufferSource();
+                    const gain = activeCtx.createGain();
+                    src.buffer = dismissBuffer;
+                    gain.gain.value = 1.25;
+                    src.connect(gain);
+                    gain.connect(activeCtx.destination);
+                    audioCtxRef.current = null;
+                    src.onended = () => {
+                        if ((activeCtx.state as AudioContextState) !== 'closed') {
+                            void activeCtx.close().catch(() => {});
+                        }
+                    };
+                    src.start();
+                    return;
+                } catch {
+                    if ((activeCtx.state as AudioContextState) !== 'closed') {
+                        void activeCtx.close().catch(() => {});
+                    }
+                    audioCtxRef.current = null;
+                }
+            }
             speakSystemFallback('好的，已透過語音幫您解除看火守護，端鍋記得小心燙喔！', false);
         } else {
             setCompletionMessage('✅ 已確認關閉瓦斯爐，小家人安心了～端鍋時記得小心燙喔！');
@@ -1139,7 +1509,7 @@ const CookingGuardView: React.FC = () => {
                             />
                         </label>
 
-                        {/* Auto-dim quick selector */}
+                        {/* Auto-dim quick selector & XiaoJiaRen Voice Preview */}
                         <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
                             <span className="text-xs text-zinc-600 dark:text-zinc-400">🌙 自動省電暗屏：</span>
                             <div className="flex items-center gap-1">
@@ -1159,17 +1529,34 @@ const CookingGuardView: React.FC = () => {
                                 ))}
                             </div>
                         </div>
+
+                        {previewVoiceNotice && (
+                            <div className="text-xs px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 leading-relaxed">
+                                {previewVoiceNotice}
+                            </div>
+                        )}
                     </div>
 
-                    {/* Start CTA */}
-                    <button
-                        type="button"
-                        onClick={handleStartGuard}
-                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-600 to-red-600 hover:from-amber-500 hover:to-red-500 text-white font-bold text-base shadow-lg shadow-amber-900/25 transition-all active:scale-[0.99] flex items-center justify-center gap-2"
-                    >
-                        <span>🔥</span>
-                        <span>開始看火守護（{targetMinutes} 分鐘）</span>
-                    </button>
+                    {/* Action Row: Preview Voice + Start CTA */}
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                        <button
+                            type="button"
+                            onClick={handlePreviewXiaoJiaRenVoice}
+                            disabled={isTestingVoice}
+                            className="sm:w-44 py-3.5 px-4 rounded-2xl bg-background/80 hover:bg-amber-500/10 border border-zinc-300 dark:border-zinc-700 hover:border-amber-500/50 text-content font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
+                        >
+                            <span>{isTestingVoice ? '⏳' : '🔊'}</span>
+                            <span>{isTestingVoice ? '連線試聽中...' : '試聽小家人聲音'}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleStartGuard}
+                            className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-amber-600 to-red-600 hover:from-amber-500 hover:to-red-500 text-white font-bold text-base shadow-lg shadow-amber-900/25 transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+                        >
+                            <span>🔥</span>
+                            <span>開始看火守護（{targetMinutes} 分鐘）</span>
+                        </button>
+                    </div>
                 </div>
             ) : (
                 /* Running Guard Panel */
