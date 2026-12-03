@@ -7,6 +7,7 @@ import { base64ToBytes, decodeAudioData } from '../utils/audioUtils';
 import { loadFamilyMemory } from '../utils/familyMemory';
 import { getLiveModelCandidates, parseApiKeys } from '../utils/liveHelpers';
 import { getActiveMicOwners, subscribeMicLeases } from '../utils/micCoordinator';
+import { getCachedVoicePcm, setCachedVoicePcm } from '../utils/voiceAudioCache';
 import { findVoiceOption, loadXiaoJiaRenVoiceConfig, XIAOJIAREN_PERSONAS } from '../utils/voices';
 import RecordingDimOverlay from '../components/RecordingDimOverlay';
 
@@ -46,8 +47,6 @@ export const MOVEMENT_DISTANCE_OPTIONS: Array<{
 export type AlarmReason = 'timeout' | 'moved' | null;
 
 type VoiceScriptKey = 'timeout' | 'moved' | 'midway' | 'dismiss' | 'preview';
-
-const xiaoJiaRenLivePcmCache = new Map<string, Uint8Array>();
 
 const loadClampedNumber = (key: string, fallback: number, min: number, max: number): number => {
     try {
@@ -206,7 +205,6 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
             const currentItem = items[currentIndex];
             if (currentItem && merged.byteLength >= 3200) {
                 pcmByKey.set(currentItem.key, merged);
-                xiaoJiaRenLivePcmCache.set(`${voiceName}::${currentItem.text}`, merged);
                 onClipReady?.(currentItem.key, merged);
             }
             if (currentIndex + 1 < items.length) {
@@ -353,7 +351,6 @@ const synthesizeBatchWithXiaoJiaRenLive = (params: {
                             const currentItem = items[currentIndex];
                             if (currentItem && merged.byteLength >= 3200) {
                                 pcmByKey.set(currentItem.key, merged);
-                                xiaoJiaRenLivePcmCache.set(`${voiceName}::${currentItem.text}`, merged);
                                 onClipReady?.(currentItem.key, merged);
                             }
                         }
@@ -792,6 +789,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         voiceLabel: string;
         lastError?: string;
         hasApiKey: boolean;
+        fromCacheOnly: boolean;
     }> => {
         const voiceCfg = loadXiaoJiaRenVoiceConfig();
         const voiceOption = findVoiceOption(voiceCfg.voiceName);
@@ -799,10 +797,23 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const personaPreset = XIAOJIAREN_PERSONAS.find((p) => p.id === voiceCfg.personaId);
         const personaHint = [personaPreset?.promptDirective, voiceCfg.customStyleNote].filter(Boolean).join(' ');
 
+        const itemTextByKey = new Map<VoiceScriptKey, string>();
+        items.forEach((item) => itemTextByKey.set(item.key, item.text));
+
         const pcmByKey = new Map<VoiceScriptKey, Uint8Array>();
         const missingItems: Array<{ key: VoiceScriptKey; text: string }> = [];
-        for (const item of items) {
-            const cached = xiaoJiaRenLivePcmCache.get(`${voiceCfg.voiceName}::${item.text}`);
+
+        const cachedEntries = await Promise.all(
+            items.map(async (item) => ({
+                item,
+                cached: await getCachedVoicePcm(`${voiceCfg.voiceName}::${item.text}`),
+            }))
+        );
+        if (isCancelled()) {
+            return { pcmByKey, voiceLabel, hasApiKey: true, fromCacheOnly: false };
+        }
+
+        for (const { item, cached } of cachedEntries) {
             if (cached) {
                 pcmByKey.set(item.key, cached);
                 onClipReady?.(item.key, cached);
@@ -811,12 +822,21 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
         }
 
+        const persistAndEmit = (key: VoiceScriptKey, pcm: Uint8Array) => {
+            pcmByKey.set(key, pcm);
+            const text = itemTextByKey.get(key);
+            if (text) {
+                void setCachedVoicePcm(`${voiceCfg.voiceName}::${text}`, pcm);
+            }
+            onClipReady?.(key, pcm);
+        };
+
         const apiKeys = parseApiKeys(settings.apiKeys?.gemini);
         if (missingItems.length === 0) {
-            return { pcmByKey, voiceLabel, hasApiKey: apiKeys.length > 0 };
+            return { pcmByKey, voiceLabel, hasApiKey: true, fromCacheOnly: true };
         }
         if (apiKeys.length === 0) {
-            return { pcmByKey, voiceLabel, hasApiKey: false };
+            return { pcmByKey, voiceLabel, hasApiKey: false, fromCacheOnly: false };
         }
 
         const liveCandidates = getLiveModelCandidates(settings.geminiLiveModel);
@@ -832,10 +852,12 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     personaHint,
                     items: [...missingItems],
                     isCancelled,
-                    onClipReady,
+                    onClipReady: persistAndEmit,
                 });
                 batchRes.pcmByKey.forEach((pcm, k) => {
-                    pcmByKey.set(k, pcm);
+                    if (!pcmByKey.has(k)) {
+                        persistAndEmit(k, pcm);
+                    }
                 });
                 for (let idx = missingItems.length - 1; idx >= 0; idx -= 1) {
                     if (pcmByKey.has(missingItems[idx].key)) {
@@ -843,7 +865,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     }
                 }
                 if (missingItems.length === 0) {
-                    return { pcmByKey, voiceLabel, hasApiKey: true };
+                    return { pcmByKey, voiceLabel, hasApiKey: true, fromCacheOnly: false };
                 }
                 if (batchRes.errorReason) {
                     lastError = `${modelName}: ${batchRes.errorReason}`;
@@ -888,9 +910,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                             if (inlinePart?.data) {
                                 const bytes = base64ToBytes(inlinePart.data);
                                 const pcm = bytes.byteLength >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 ? bytes.subarray(44) : bytes;
-                                pcmByKey.set(item.key, pcm);
-                                xiaoJiaRenLivePcmCache.set(`${voiceCfg.voiceName}::${item.text}`, pcm);
-                                onClipReady?.(item.key, pcm);
+                                persistAndEmit(item.key, pcm);
                                 done = true;
                                 break;
                             }
@@ -903,7 +923,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
         }
 
-        return { pcmByKey, voiceLabel, lastError, hasApiKey: true };
+        return { pcmByKey, voiceLabel, lastError, hasApiKey: true, fromCacheOnly: false };
     }, [settings.apiKeys?.gemini, settings.geminiLiveModel]);
 
     const preloadXiaoJiaRenVoices = useCallback(async (
@@ -980,7 +1000,11 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
 
             if (res.pcmByKey.size === scriptMap.length) {
-                setVoiceStatusText(`🎙️ 已載入「小家人 (${res.voiceLabel})」同款真人語音`);
+                setVoiceStatusText(
+                    res.fromCacheOnly
+                        ? `🎙️ 已從本機永久快取秒載「小家人 (${res.voiceLabel})」真人語音（免耗額度）`
+                        : `🎙️ 已載入並永久快取「小家人 (${res.voiceLabel})」同款真人語音`
+                );
             } else if (res.pcmByKey.size > 0) {
                 setVoiceStatusText(`🎙️ 已載入部分「小家人 (${res.voiceLabel})」真人語音`);
             } else {
@@ -1052,7 +1076,11 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 }
             };
             source.start();
-            setPreviewVoiceNotice(`🎙️ 正在試聽「小家人 (${res.voiceLabel})」真人語音！`);
+            setPreviewVoiceNotice(
+                res.fromCacheOnly
+                    ? `🎙️ 已秒播本機永久快取的「小家人 (${res.voiceLabel})」真人語音！`
+                    : `🎙️ 正在試聽並永久快取「小家人 (${res.voiceLabel})」真人語音！`
+            );
         } catch {
             if (previewCtx && (previewCtx.state as AudioContextState) !== 'closed') {
                 void previewCtx.close().catch(() => {});
