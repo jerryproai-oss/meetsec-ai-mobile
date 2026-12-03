@@ -24,7 +24,7 @@ const RecorderTab: React.FC = () => {
         stopRecording
     } = useAudioRecorder();
 
-    const [selectedFormat, setSelectedFormat] = useState<AudioFormat>('wav');
+    const [selectedFormat, setSelectedFormat] = useState<AudioFormat>('m4a');
     const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
     const [selectedMicId, setSelectedMicId] = useState<string>(settings.selectedMicrophoneId || '');
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -123,15 +123,26 @@ const RecorderTab: React.FC = () => {
         return `Recording_${date}_${time}`;
     };
 
+    const getResolvedExtension = (audioBlob: Blob): AudioFormat => {
+        const type = audioBlob.type.toLowerCase();
+        if (type.includes('mp4') || type.includes('aac') || type.includes('m4a')) return 'm4a';
+        if (type.includes('webm')) return 'webm';
+        if (type.includes('mpeg') || type.includes('mp3')) return 'mp3';
+        if (type.includes('wav')) return 'wav';
+        return selectedFormat;
+    };
+
     const handleSave = async () => {
         if (!blob) return;
+        const fileExt = getResolvedExtension(blob);
+        const mime = fileExt === 'm4a' ? 'audio/mp4' : `audio/${fileExt}`;
         try {
             if ('showSaveFilePicker' in window) {
                 const handle = await (window as any).showSaveFilePicker({
-                    suggestedName: `${getFileName()}.${selectedFormat}`,
+                    suggestedName: `${getFileName()}.${fileExt}`,
                     types: [{
                         description: 'Audio File',
-                        accept: { [`audio/${selectedFormat === 'm4a' ? 'mp4' : selectedFormat}`]: [`.${selectedFormat}`] },
+                        accept: { [mime]: [`.${fileExt}`] },
                     }],
                 });
                 const writable = await handle.createWritable();
@@ -141,7 +152,7 @@ const RecorderTab: React.FC = () => {
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `${getFileName()}.${selectedFormat}`;
+                a.download = `${getFileName()}.${fileExt}`;
                 a.click();
                 URL.revokeObjectURL(url);
             }
@@ -157,7 +168,8 @@ const RecorderTab: React.FC = () => {
         setSummaryResult(null);
 
         try {
-            const file = new File([blob], `recording.${selectedFormat}`, { type: blob.type });
+            const fileExt = getResolvedExtension(blob);
+            const file = new File([blob], `recording.${fileExt}`, { type: blob.type });
             const { transcribeAudioFile, buildTranscriptionContextHint } = await import('../services/fileUploadService');
             const activeProfile = profiles.find(p => p.id === settings.currentProfileId);
             const contextHint = buildTranscriptionContextHint(activeProfile);
@@ -206,9 +218,9 @@ const RecorderTab: React.FC = () => {
                         aria-label="錄音格式"
                         className="bg-surface border border-zinc-300 dark:border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-content focus:border-primary outline-none disabled:opacity-50"
                     >
-                        <option value="wav">WAV (無損 PCM)</option>
+                        <option value="m4a">M4A (AAC 推薦)</option>
                         <option value="mp3">MP3 (通用格式)</option>
-                        <option value="m4a">M4A (AAC)</option>
+                        <option value="wav">WAV (無損 PCM)</option>
                         <option value="webm">WebM (輕量)</option>
                     </select>
                     <select

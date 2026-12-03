@@ -44,7 +44,7 @@ export const useAudioRecorder = () => {
     const sampleRateRef = useRef<number>(44100);
     const resolvedMimeTypeRef = useRef<string>('audio/webm');
 
-    const formatRef = useRef<AudioFormat>('wav');
+    const formatRef = useRef<AudioFormat>('m4a');
 
     const cleanupRecordingResources = useCallback(async (stopStream = true) => {
         if (timerIntervalRef.current) {
@@ -152,7 +152,7 @@ export const useAudioRecorder = () => {
         }
     }, [cleanupRecordingResources]);
 
-    const startRecording = useCallback(async (selectedDeviceId?: string, format: AudioFormat = 'wav') => {
+    const startRecording = useCallback(async (selectedDeviceId?: string, format: AudioFormat = 'm4a') => {
         try {
             formatRef.current = format;
             isPausedRef.current = false;
@@ -226,7 +226,11 @@ export const useAudioRecorder = () => {
             source.connect(analyser);
             analyserRef.current = analyser;
 
-            if (format === 'wav' || format === 'mp3') {
+            const m4aSupported = format === 'm4a' && ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'].some((t) => MediaRecorder.isTypeSupported(t));
+            const effectiveFormat: AudioFormat = format === 'm4a' && !m4aSupported ? 'mp3' : format;
+            formatRef.current = effectiveFormat;
+
+            if (effectiveFormat === 'wav' || effectiveFormat === 'mp3') {
                 // PCM Recording using ScriptProcessor (Legacy but works without extra files)
                 const bufferSize = 4096;
                 const processor = ctx.createScriptProcessor(bufferSize, 1, 1);
@@ -243,14 +247,9 @@ export const useAudioRecorder = () => {
             } else {
                 // MediaRecorder (WebM or M4A)
                 let mimeType = '';
-                if (format === 'm4a') {
+                if (effectiveFormat === 'm4a') {
                     const m4aCandidates = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
                     mimeType = m4aCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-                    if (!mimeType) {
-                        await cleanupRecordingResources(true);
-                        setError('此瀏覽器不支援原生 M4A (audio/mp4) 錄音，請改選 WebM 或 MP3 格式。');
-                        return;
-                    }
                 } else {
                     const webmCandidates = ['audio/webm;codecs=opus', 'audio/webm'];
                     mimeType = webmCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || 'audio/webm';
