@@ -10,6 +10,7 @@ import RecordingDimOverlay from './RecordingDimOverlay';
 
 const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
 const COOKING_DISTANCE_METERS_KEY = 'meetsec_cooking_distance_m_v1';
+const COOKING_VOICE_DISMISS_KEY = 'meetsec_cooking_voice_dismiss_v1';
 const MAX_INITIAL_ACCURACY_METERS = 85;
 
 type MovementSensitivityMeters = 50 | 80 | 150;
@@ -60,6 +61,39 @@ const loadPreferredDistance = (): MovementSensitivityMeters => {
         // Ignore storage error
     }
     return 80;
+};
+
+const getSpeechRecognitionConstructor = (): (new () => any) | null => {
+    if (typeof window === 'undefined') return null;
+    return (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
+};
+
+const loadPreferredVoiceDismiss = (): boolean => {
+    try {
+        const raw = localStorage.getItem(COOKING_VOICE_DISMISS_KEY);
+        if (raw === 'false') return false;
+    } catch {
+        // Ignore storage error
+    }
+    return true;
+};
+
+/**
+ * Matches affirmative stove-off / alarm-dismiss voice commands while rejecting negative contexts
+ * (e.g. "還沒關火") or self-echo phrases.
+ */
+const isVoiceDismissCommand = (rawTranscript: string): boolean => {
+    const text = rawTranscript.replace(/\s+/g, '');
+    if (!text) return false;
+    if (/還沒|沒關|未關|不要關|別關|忘記關|沒辦法關/.test(text)) {
+        return false;
+    }
+    return (
+        /(?:已經|我|都)?(?:關火|關掉瓦斯|關閉瓦斯|瓦斯關|火關|關爐|關瓦斯)/.test(text) ||
+        /(?:^解除$|解除(?:看火|守護|警報|提醒|吧|了|囉))/.test(text) ||
+        /(?:關閉|停止|取消)(?:看火|守護|警報|提醒)/.test(text) ||
+        /(?:我|已經)?(?:煮好了|煮完了)/.test(text)
+    );
 };
 
 /**
@@ -123,6 +157,10 @@ const CookingGuardView: React.FC = () => {
     const [enableMovementGuard, setEnableMovementGuard] = useState<boolean>(true);
     const [movementDistanceMeters, setMovementDistanceMeters] = useState<MovementSensitivityMeters>(() => loadPreferredDistance());
     const [enableMidwayCheckIn, setEnableMidwayCheckIn] = useState<boolean>(false);
+    const [voiceSupported] = useState<boolean>(() => getSpeechRecognitionConstructor() !== null);
+    const [enableVoiceDismiss, setEnableVoiceDismiss] = useState<boolean>(
+        () => loadPreferredVoiceDismiss() && getSpeechRecognitionConstructor() !== null
+    );
 
     // Active guard state
     const [isRunning, setIsRunning] = useState(false);
@@ -133,6 +171,7 @@ const CookingGuardView: React.FC = () => {
     const [movedDistanceMeters, setMovedDistanceMeters] = useState<number | null>(null);
     const [gpsStatusText, setGpsStatusText] = useState<string>('');
     const [voiceStatusText, setVoiceStatusText] = useState<string>('');
+    const [voiceListenStatusText, setVoiceListenStatusText] = useState<string>('');
     const [completionMessage, setCompletionMessage] = useState<string | null>(null);
 
     // Timing & hardware refs
@@ -145,6 +184,13 @@ const CookingGuardView: React.FC = () => {
     const geoWatchIdRef = useRef<number | null>(null);
     const driftVerifyTimeoutRef = useRef<number | null>(null);
     const homeCoordsRef = useRef<{ lat: number; lon: number; accuracy: number } | null>(null);
+
+    // SpeechRecognition refs & speaker-echo suppression window
+    const recognitionRef = useRef<any>(null);
+    const recognitionRestartTimerRef = useRef<number | null>(null);
+    const shouldKeepListeningRef = useRef<boolean>(false);
+    const suppressVoiceUntilRef = useRef<number>(0);
+    const confirmDismissRef = useRef<(source?: 'button' | 'voice', spokenText?: string) => void>(() => {});
 
     // AudioContext keep-alive + siren generator + preloaded XiaoJiaRen voice buffers
     const audioCtxRef = useRef<AudioContext | null>(null);
@@ -179,6 +225,111 @@ const CookingGuardView: React.FC = () => {
         }
     };
 
+    const savePreferredVoiceDismiss = (enabled: boolean) => {
+        setEnableVoiceDismiss(enabled);
+        try {
+            localStorage.setItem(COOKING_VOICE_DISMISS_KEY, String(enabled));
+        } catch {
+            // Ignore
+        }
+    };
+
+    const stopVoiceDismissListener = useCallback(() => {
+        shouldKeepListeningRef.current = false;
+        if (recognitionRestartTimerRef.current !== null) {
+            window.clearTimeout(recognitionRestartTimerRef.current);
+            recognitionRestartTimerRef.current = null;
+        }
+        const rec = recognitionRef.current;
+        if (rec) {
+            recognitionRef.current = null;
+            rec.onstart = null;
+            rec.onresult = null;
+            rec.onerror = null;
+            rec.onend = null;
+            try {
+                rec.abort();
+            } catch {
+                // Ignore
+            }
+        }
+    }, []);
+
+    const startVoiceDismissListener = useCallback(() => {
+        const RecognitionCtor = getSpeechRecognitionConstructor();
+        if (!RecognitionCtor) {
+            setVoiceListenStatusText('🔇 此瀏覽器不支援語音辨識，請改用綠色按鈕解除');
+            return;
+        }
+
+        stopVoiceDismissListener();
+        shouldKeepListeningRef.current = true;
+
+        const launch = () => {
+            if (!shouldKeepListeningRef.current) return;
+            try {
+                const rec = new RecognitionCtor();
+                rec.lang = 'zh-TW';
+                rec.continuous = true;
+                rec.interimResults = true;
+                rec.maxAlternatives = 3;
+
+                rec.onstart = () => {
+                    if (shouldKeepListeningRef.current) {
+                        setVoiceListenStatusText('🎙️ 語音解除待命中：可隨時說「我關火了」或「解除警報」');
+                    }
+                };
+
+                rec.onresult = (event: any) => {
+                    if (!shouldKeepListeningRef.current) return;
+                    // Ignore microphone transcripts while siren/TTS output is echoing from device speaker
+                    if (Date.now() < suppressVoiceUntilRef.current) return;
+
+                    const results = event.results;
+                    if (!results) return;
+                    for (let i = event.resultIndex || 0; i < results.length; i += 1) {
+                        const result = results[i];
+                        for (let j = 0; j < result.length; j += 1) {
+                            const transcript = String(result[j]?.transcript || '').trim();
+                            if (transcript && isVoiceDismissCommand(transcript)) {
+                                confirmDismissRef.current('voice', transcript);
+                                return;
+                            }
+                        }
+                    }
+                };
+
+                rec.onerror = (event: any) => {
+                    const errCode = event?.error;
+                    if (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
+                        shouldKeepListeningRef.current = false;
+                        setVoiceListenStatusText('🎙️ 麥克風未授權或被佔用，目前僅使用按鈕解除');
+                    }
+                };
+
+                rec.onend = () => {
+                    if (recognitionRef.current === rec) {
+                        recognitionRef.current = null;
+                    }
+                    if (shouldKeepListeningRef.current) {
+                        recognitionRestartTimerRef.current = window.setTimeout(() => {
+                            recognitionRestartTimerRef.current = null;
+                            launch();
+                        }, 450);
+                    }
+                };
+
+                recognitionRef.current = rec;
+                rec.start();
+            } catch {
+                shouldKeepListeningRef.current = false;
+                setVoiceListenStatusText('🎙️ 目前環境無法啟用語音辨識，請改用按鈕解除');
+            }
+        };
+
+        launch();
+    }, [stopVoiceDismissListener]);
+
     const stopVoicePlayback = useCallback(() => {
         if (voiceDelayTimeoutRef.current !== null) {
             window.clearTimeout(voiceDelayTimeoutRef.current);
@@ -198,7 +349,7 @@ const CookingGuardView: React.FC = () => {
         }
     }, []);
 
-    const speakSystemFallback = useCallback((text: string) => {
+    const speakSystemFallback = useCallback((text: string, suppressEcho = true) => {
         try {
             if (typeof window === 'undefined' || !window.speechSynthesis) return;
             window.speechSynthesis.cancel();
@@ -206,6 +357,14 @@ const CookingGuardView: React.FC = () => {
             utter.lang = 'zh-TW';
             utter.rate = 0.96;
             utter.pitch = 1.05;
+            if (suppressEcho) {
+                suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 6500);
+                const clearTail = () => {
+                    suppressVoiceUntilRef.current = Math.max(Date.now() + 900, suppressVoiceUntilRef.current - 4500);
+                };
+                utter.onend = clearTail;
+                utter.onerror = clearTail;
+            }
             window.speechSynthesis.speak(utter);
         } catch {
             // Ignore speech synthesis errors
@@ -218,6 +377,10 @@ const CookingGuardView: React.FC = () => {
         delayAfterSirenMs = 0,
     ) => {
         stopVoicePlayback();
+        suppressVoiceUntilRef.current = Math.max(
+            suppressVoiceUntilRef.current,
+            Date.now() + delayAfterSirenMs + 5500
+        );
 
         const runPlayback = () => {
             const cachedBuffer = voiceBuffersRef.current[kind];
@@ -233,10 +396,15 @@ const CookingGuardView: React.FC = () => {
                     gain.gain.value = 1.25;
                     source.connect(gain);
                     gain.connect(ctx.destination);
+                    suppressVoiceUntilRef.current = Math.max(
+                        suppressVoiceUntilRef.current,
+                        Date.now() + Math.ceil(cachedBuffer.duration * 1000) + 900
+                    );
                     source.onended = () => {
                         if (activeVoiceSourceRef.current === source) {
                             activeVoiceSourceRef.current = null;
                         }
+                        suppressVoiceUntilRef.current = Date.now() + 850;
                     };
                     activeVoiceSourceRef.current = source;
                     source.start();
@@ -245,7 +413,7 @@ const CookingGuardView: React.FC = () => {
                     // Fall through to system speech synthesis if Web Audio playback fails
                 }
             }
-            speakSystemFallback(fallbackText);
+            speakSystemFallback(fallbackText, true);
         };
 
         if (delayAfterSirenMs > 0) {
@@ -282,14 +450,14 @@ const CookingGuardView: React.FC = () => {
         const scriptMap: Array<{ key: 'timeout' | 'moved' | 'midway'; text: string }> = [
             {
                 key: 'timeout',
-                text: `${greeting}提醒你喔！廚房的${taskLabel}已經到達預定時間了，快點過去看一下並記得關掉瓦斯爐喔！`,
+                text: `${greeting}提醒你喔！廚房的${taskLabel}已經到達預定時間了，快點過去檢查爐台火源並確認安全喔！`,
             },
         ];
 
         if (withMovementGuard) {
             scriptMap.push({
                 key: 'moved',
-                text: `${greeting}緊急提醒！小家人發現你已經拿著手機離開廚房一段距離了，瓦斯爐還沒確認關閉，請立刻檢查看看，或馬上回家處理！`,
+                text: `${greeting}緊急提醒！小家人發現你已經拿著手機離開廚房一段距離了，請立刻檢查家中爐火狀況或馬上折返！`,
             });
         }
 
@@ -372,6 +540,7 @@ const CookingGuardView: React.FC = () => {
 
     const playSirenBurst = useCallback(() => {
         try {
+            suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 1400);
             const ctx = audioCtxRef.current || new (window.AudioContext || (window as any).webkitAudioContext)();
             audioCtxRef.current = ctx;
             if (ctx.state === 'suspended') {
@@ -420,8 +589,8 @@ const CookingGuardView: React.FC = () => {
 
         const voiceText =
             reason === 'moved'
-                ? `緊急提醒！偵測到手機移動約 ${Math.round(distanceM || movementDistanceMeters)} 公尺，廚房的瓦斯爐還沒確認關閉，請立刻檢查或折返！`
-                : `提醒您！廚房${activeTask.label}已經到達預設時間，請立刻確認關閉瓦斯爐！`;
+                ? `緊急提醒！偵測到手機移動約 ${Math.round(distanceM || movementDistanceMeters)} 公尺，請立刻檢查家中爐火狀況或折返！`
+                : `提醒您！廚房${activeTask.label}已經到達預設時間，請立刻確認爐台火源是否安全！`;
 
         const fireOnce = () => {
             playSirenBurst();
@@ -443,6 +612,7 @@ const CookingGuardView: React.FC = () => {
             window.clearTimeout(driftVerifyTimeoutRef.current);
             driftVerifyTimeoutRef.current = null;
         }
+        stopVoiceDismissListener();
         stopAlarmLoop();
 
         if (geoWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -467,7 +637,7 @@ const CookingGuardView: React.FC = () => {
             audioCtxRef.current = null;
         }
         releaseWakeLock();
-    }, [releaseWakeLock, stopAlarmLoop]);
+    }, [releaseWakeLock, stopAlarmLoop, stopVoiceDismissListener]);
 
     useEffect(() => {
         return () => {
@@ -633,11 +803,16 @@ const CookingGuardView: React.FC = () => {
         setIsRunning(true);
         setRemainingSeconds(targetMinutes * 60);
         setElapsedSeconds(0);
+        setVoiceListenStatusText('');
 
         if (createdCtx) {
             void preloadXiaoJiaRenVoices(createdCtx, activeTask.label, enableMovementGuard, enableMidwayCheckIn);
         } else {
             setVoiceStatusText('🔊 啟用「警示音＋系統語音」雙重提醒');
+        }
+
+        if (enableVoiceDismiss) {
+            startVoiceDismissListener();
         }
 
         startMovementWatch();
@@ -667,12 +842,15 @@ const CookingGuardView: React.FC = () => {
                     { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
                 );
             }
+            if (enableVoiceDismiss && shouldKeepListeningRef.current && !recognitionRef.current) {
+                startVoiceDismissListener();
+            }
         };
         document.addEventListener('visibilitychange', onVisibility);
         return () => document.removeEventListener('visibilitychange', onVisibility);
-    }, [enableMovementGuard, evaluateGpsReading, isRunning, triggerEmergencyAlarm]);
+    }, [enableMovementGuard, enableVoiceDismiss, evaluateGpsReading, isRunning, startVoiceDismissListener, triggerEmergencyAlarm]);
 
-    const handleConfirmStoveOff = () => {
+    const handleConfirmStoveOff = useCallback((source: 'button' | 'voice' = 'button', spokenText?: string) => {
         teardownHardware();
         setIsRunning(false);
         setAlarmReason(null);
@@ -680,7 +858,31 @@ const CookingGuardView: React.FC = () => {
         setRemainingSeconds(0);
         setGpsStatusText('');
         setVoiceStatusText('');
-        setCompletionMessage('✅ 已確認關閉瓦斯爐，小家人安心了～端鍋時記得小心燙喔！');
+        setVoiceListenStatusText('');
+
+        if (source === 'voice') {
+            setCompletionMessage(
+                `✅ 已聽見「${spokenText || '關火指令'}」，透過語音確認關閉瓦斯爐並解除守護～端鍋時記得小心燙！`
+            );
+            speakSystemFallback('好的，已透過語音幫您解除看火守護，端鍋記得小心燙喔！', false);
+        } else {
+            setCompletionMessage('✅ 已確認關閉瓦斯爐，小家人安心了～端鍋時記得小心燙喔！');
+        }
+    }, [speakSystemFallback, teardownHardware]);
+
+    useEffect(() => {
+        confirmDismissRef.current = handleConfirmStoveOff;
+    }, [handleConfirmStoveOff]);
+
+    const handleToggleVoiceWhileRunning = () => {
+        const next = !enableVoiceDismiss;
+        savePreferredVoiceDismiss(next);
+        if (next) {
+            startVoiceDismissListener();
+        } else {
+            stopVoiceDismissListener();
+            setVoiceListenStatusText('🔇 已暫停語音聲控，請改用綠色按鈕解除');
+        }
     };
 
     const handleExtendMinutes = (extraMinutes: number) => {
@@ -856,6 +1058,26 @@ const CookingGuardView: React.FC = () => {
                             />
                         </label>
 
+                        <label className={`flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 ${voiceSupported ? 'cursor-pointer' : 'opacity-65 cursor-not-allowed'}`}>
+                            <div>
+                                <p className="text-xs font-semibold text-content">
+                                    🎙️ 語音聲控解除（說「我關火了 / 解除警報」）
+                                </p>
+                                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                                    {voiceSupported
+                                        ? '雙手忙碌或濕手時，直接說出「我關火了」、「已關火」、「煮好了」或「解除警報」即可解除（含揚聲器回音防誤觸）'
+                                        : '此瀏覽器不支援背景語音辨識（建議使用 Chrome / Safari），請改以按鈕解除'}
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={enableVoiceDismiss}
+                                disabled={!voiceSupported}
+                                onChange={(e) => savePreferredVoiceDismiss(e.target.checked)}
+                                className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0 disabled:cursor-not-allowed"
+                            />
+                        </label>
+
                         {/* Auto-dim quick selector */}
                         <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
                             <span className="text-xs text-zinc-600 dark:text-zinc-400">🌙 自動省電暗屏：</span>
@@ -916,11 +1138,25 @@ const CookingGuardView: React.FC = () => {
                         </div>
                     </div>
 
-                    {(gpsStatusText || voiceStatusText) && (
+                    {(gpsStatusText || voiceStatusText || voiceListenStatusText) && (
                         <div className="space-y-1.5">
                             {voiceStatusText && (
                                 <div className="text-xs px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 leading-relaxed">
                                     {voiceStatusText}
+                                </div>
+                            )}
+                            {voiceListenStatusText && (
+                                <div className="flex items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                                    <span>{voiceListenStatusText}</span>
+                                    {voiceSupported && (
+                                        <button
+                                            type="button"
+                                            onClick={handleToggleVoiceWhileRunning}
+                                            className="px-2 py-0.5 rounded-md bg-background/80 border border-emerald-500/40 text-[11px] font-medium shrink-0 hover:bg-emerald-500/20 transition-colors"
+                                        >
+                                            {enableVoiceDismiss ? '暫停語音' : '開啟語音'}
+                                        </button>
+                                    )}
                                 </div>
                             )}
                             {gpsStatusText && (
@@ -935,7 +1171,7 @@ const CookingGuardView: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <button
                             type="button"
-                            onClick={handleConfirmStoveOff}
+                            onClick={() => handleConfirmStoveOff('button')}
                             className="sm:col-span-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/20 transition-colors"
                         >
                             ✅ 我已關閉瓦斯爐（解除）
@@ -999,11 +1235,16 @@ const CookingGuardView: React.FC = () => {
                         <div className="space-y-2.5 pt-2">
                             <button
                                 type="button"
-                                onClick={handleConfirmStoveOff}
+                                onClick={() => handleConfirmStoveOff('button')}
                                 className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-lg transition-colors"
                             >
                                 ✅ 我已關閉瓦斯爐（解除警報）
                             </button>
+                            {enableVoiceDismiss && voiceSupported && (
+                                <p className="text-xs text-emerald-300/95 bg-emerald-500/10 border border-emerald-500/30 rounded-xl py-1.5 px-3">
+                                    🎙️ 或於警報間隔直接說出「我關火了」、「解除警報」也可解除
+                                </p>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => handleExtendMinutes(5)}
