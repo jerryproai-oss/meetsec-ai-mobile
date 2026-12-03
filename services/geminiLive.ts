@@ -1,5 +1,5 @@
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
-import { createPcmBlob, base64ToBytes, decodeAudioData, AudioMixer, encodeWAV, downsampleBuffer } from '../utils/audioUtils';
+import { createPcmBlob, base64ToBytes, decodeAudioData, AudioMixer, encodeWAV, downsampleBuffer, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
 import { ConnectionState } from '../types';
 import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 
@@ -29,6 +29,7 @@ export class GeminiLiveService {
   private systemStream: MediaStream | null = null;
   private mixer: AudioMixer | null = null;
   private scriptProcessor: ScriptProcessorNode | null = null;
+  private silentSink: GainNode | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
 
   private mediaRecorder: MediaRecorder | null = null;
@@ -160,16 +161,11 @@ export class GeminiLiveService {
         }
       };
 
-      const audioConstraints = {
-        echoCancellation: true,
-        deviceId: options.microphoneId ? { ideal: options.microphoneId } : undefined
-      };
-
-      try {
-        this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-      } catch {
-        // Fallback: use default microphone (e.g. saved desktop mic ID not found on mobile)
-        this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+      this.mediaStream = await requestMicrophoneStream(options.microphoneId);
+      if (this.isUserInitiatedStop) {
+        this.mediaStream.getTracks().forEach(track => track.stop());
+        this.mediaStream = null;
+        return;
       }
 
       let combinedStream = this.mediaStream;
@@ -385,6 +381,7 @@ export class GeminiLiveService {
 
     try { this.sourceNode?.disconnect(); } catch { }
     try { this.scriptProcessor?.disconnect(); } catch { }
+    try { this.silentSink?.disconnect(); } catch { }
 
     this.sourceNode = this.audioContext.createMediaStreamSource(stream);
     this.scriptProcessor = this.audioContext.createScriptProcessor(4096, 1, 1);
@@ -425,7 +422,7 @@ export class GeminiLiveService {
     };
 
     this.sourceNode.connect(this.scriptProcessor);
-    this.scriptProcessor.connect(this.audioContext.destination);
+    this.silentSink = connectSilentAudioSink(this.audioContext, this.scriptProcessor);
   }
 
   private flattenAudioChunks(chunks: Float32Array[]): Float32Array {
@@ -544,6 +541,10 @@ export class GeminiLiveService {
     if (this.mixer) this.mixer.cleanup();
     this.sourceNode?.disconnect();
     this.scriptProcessor?.disconnect();
+    this.silentSink?.disconnect();
+    this.sourceNode = null;
+    this.scriptProcessor = null;
+    this.silentSink = null;
     if (this.audioContext) await this.audioContext.close();
     this.mediaStream = null;
     this.systemStream = null;

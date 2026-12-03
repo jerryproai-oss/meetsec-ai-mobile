@@ -4,7 +4,7 @@ import { useApp } from '../contexts/AppContext';
 import { generateMeetingMinutes, chatWithTranscript } from '../services/analysisService';
 import { parseFileToText } from '../utils/fileParser';
 import { downloadAsMarkdown, downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
-import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
+import { acquireMicLeaseReady, releaseMicLease, useMicLease } from '../utils/micCoordinator';
 
 interface ChatMessage {
     id: string;
@@ -325,10 +325,11 @@ const AssistantPanel: React.FC = () => {
         }
     };
 
-    const toggleListening = () => {
+    const toggleListening = async () => {
         if (isListening) {
             recognitionRef.current?.stop();
             setIsListening(false);
+            releaseMicLease('assistant-dictation');
         } else {
             const SpeechRecognition = (window as unknown as IWindow).SpeechRecognition || (window as unknown as IWindow).webkitSpeechRecognition;
             if (!SpeechRecognition) {
@@ -342,18 +343,29 @@ const AssistantPanel: React.FC = () => {
             recognition.interimResults = false;
 
             recognition.onstart = () => setIsListening(true);
-            recognition.onend = () => setIsListening(false);
+            recognition.onend = () => {
+                setIsListening(false);
+                releaseMicLease('assistant-dictation');
+            };
             recognition.onresult = (event: any) => {
                 const transcript = event.results[0][0].transcript;
                 if (transcript) {
                     setChatInput(prev => prev ? `${prev} ${transcript}` : transcript);
                 }
             };
-            recognition.onerror = () => setIsListening(false);
+            recognition.onerror = () => {
+                setIsListening(false);
+                releaseMicLease('assistant-dictation');
+            };
 
             recognitionRef.current = recognition;
-            acquireMicLease('assistant-dictation');
-            recognition.start();
+            try {
+                await acquireMicLeaseReady('assistant-dictation');
+                recognition.start();
+            } catch {
+                setIsListening(false);
+                releaseMicLease('assistant-dictation');
+            }
         }
     };
 

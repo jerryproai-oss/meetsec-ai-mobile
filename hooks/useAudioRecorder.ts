@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { encodeWAVToBlob, encodeMP3 } from '../utils/audioUtils';
+import { encodeWAVToBlob, encodeMP3, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
 import { acquireMicLeaseReady, releaseMicLease, useMicLease } from '../utils/micCoordinator';
 
 export interface RecorderState {
@@ -30,6 +30,7 @@ export const useAudioRecorder = () => {
     const audioContextRef = useRef<AudioContext | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const processorRef = useRef<ScriptProcessorNode | null>(null);
+    const silentSinkRef = useRef<GainNode | null>(null);
     const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
     const analyserRef = useRef<AnalyserNode | null>(null);
 
@@ -61,9 +62,17 @@ export const useAudioRecorder = () => {
             visibilityCleanupRef.current();
             visibilityCleanupRef.current = null;
         }
+        if (sourceRef.current) {
+            sourceRef.current.disconnect();
+            sourceRef.current = null;
+        }
         if (processorRef.current) {
             processorRef.current.disconnect();
             processorRef.current = null;
+        }
+        if (silentSinkRef.current) {
+            silentSinkRef.current.disconnect();
+            silentSinkRef.current = null;
         }
         if (stopStream && streamRef.current) {
             streamRef.current.getTracks().forEach(track => {
@@ -168,14 +177,7 @@ export const useAudioRecorder = () => {
             audioBuffersRef.current = [];
 
             await acquireMicLeaseReady('standalone-recorder');
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    deviceId: selectedDeviceId ? { exact: selectedDeviceId } : undefined,
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                }
-            });
+            const stream = await requestMicrophoneStream(selectedDeviceId);
 
             streamRef.current = stream;
             audioContextRef.current = new AudioContext();
@@ -246,7 +248,7 @@ export const useAudioRecorder = () => {
                 };
 
                 source.connect(processor);
-                processor.connect(ctx.destination); // Creating a fake connection to keep it alive
+                silentSinkRef.current = connectSilentAudioSink(ctx, processor);
             } else {
                 // MediaRecorder (WebM or M4A)
                 let mimeType = '';
@@ -255,11 +257,11 @@ export const useAudioRecorder = () => {
                     mimeType = m4aCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
                 } else {
                     const webmCandidates = ['audio/webm;codecs=opus', 'audio/webm'];
-                    mimeType = webmCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || 'audio/webm';
+                    mimeType = webmCandidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
                 }
 
-                resolvedMimeTypeRef.current = mimeType;
-                const recorder = new MediaRecorder(stream, { mimeType });
+                const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+                resolvedMimeTypeRef.current = recorder.mimeType || mimeType || (effectiveFormat === 'm4a' ? 'audio/mp4' : 'audio/webm');
                 mediaRecorderRef.current = recorder;
 
                 recorder.ondataavailable = (e) => {

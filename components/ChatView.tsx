@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
-import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
+import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
 import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 import { UserLocation, TAIWAN_QUICK_LOCATIONS, loadUserLocation, saveUserLocation, detectCurrentLocation, applyManualLocation } from '../utils/locationUtils';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
@@ -199,6 +199,7 @@ const ChatView: React.FC = () => {
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
     const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
+    const silentSinkRef = useRef<GainNode | null>(null);
     const nextStartTimeRef = useRef(0);
     const audioSourcesRef = useRef(new Set<AudioBufferSourceNode>());
 
@@ -486,19 +487,36 @@ const ChatView: React.FC = () => {
             } else if (audioContextRef.current.state === 'suspended') {
                 await audioContextRef.current.resume();
             }
+            const ctx = audioContextRef.current;
+            ctx.onstatechange = () => {
+                if (activeRef.current && ctx.state !== 'running' && ctx.state !== 'closed' && document.visibilityState === 'visible') {
+                    ctx.resume().catch(() => {});
+                }
+            };
 
             await acquireMicLeaseReady('chat-live');
-            try {
-                mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        deviceId: settings.selectedMicrophoneId ? { ideal: settings.selectedMicrophoneId } : undefined
-                    }
-                });
-            } catch {
-                // Fallback: use default microphone
-                mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+            const stream = await requestMicrophoneStream(settings.selectedMicrophoneId);
+            if (userStoppedRef.current) {
+                stream.getTracks().forEach(track => track.stop());
+                cleanupAudio();
+                releaseWakeLock();
+                setConnectionState(ConnectionState.DISCONNECTED);
+                return;
             }
+            stream.getAudioTracks().forEach((track) => {
+                track.onended = () => {
+                    if (activeRef.current && !userStoppedRef.current) {
+                        setMessages(prev => [...prev, {
+                            id: Date.now().toString(),
+                            role: 'ai',
+                            text: '偵測到麥克風音訊連線遭系統中止（螢幕鎖定、來電或裝置切換），已安全結束本次語音對話。',
+                            timestamp: Date.now()
+                        }]);
+                        disconnectLive();
+                    }
+                };
+            });
+            mediaStreamRef.current = stream;
 
             const candidates = getLiveModelCandidates(settings.geminiLiveModel);
             liveMsgCountAtConnectRef.current = messagesRef.current.filter((m) => !m.isPartial).length;
@@ -657,6 +675,7 @@ const ChatView: React.FC = () => {
         // Tear down any previous processor before binding a new session
         try { sourceNodeRef.current?.disconnect(); } catch {}
         try { scriptProcessorRef.current?.disconnect(); } catch {}
+        try { silentSinkRef.current?.disconnect(); } catch {}
 
         sourceNodeRef.current = audioContextRef.current.createMediaStreamSource(stream);
         scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(4096, 1, 1);
@@ -695,7 +714,7 @@ const ChatView: React.FC = () => {
         };
 
         sourceNodeRef.current.connect(scriptProcessorRef.current);
-        scriptProcessorRef.current.connect(audioContextRef.current.destination);
+        silentSinkRef.current = connectSilentAudioSink(audioContextRef.current, scriptProcessorRef.current);
     }, [settings.noiseThreshold]);
 
     const handleLiveMessage = useCallback((message: LiveServerMessage) => {
@@ -852,17 +871,23 @@ const ChatView: React.FC = () => {
     }, []);
 
     const cleanupAudio = useCallback(() => {
-        mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+        mediaStreamRef.current?.getTracks().forEach(track => {
+            track.onended = null;
+            track.stop();
+        });
         sourceNodeRef.current?.disconnect();
         scriptProcessorRef.current?.disconnect();
+        silentSinkRef.current?.disconnect();
         audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
         audioSourcesRef.current.clear();
         if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+            audioContextRef.current.onstatechange = null;
             audioContextRef.current.close().catch(() => {});
         }
         mediaStreamRef.current = null;
         sourceNodeRef.current = null;
         scriptProcessorRef.current = null;
+        silentSinkRef.current = null;
         audioContextRef.current = null;
         nextStartTimeRef.current = 0;
         modelSpeakingRef.current = false;

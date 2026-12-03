@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { acquireMicLeaseReady, releaseMicLease, useMicLease } from '../utils/micCoordinator';
+import { requestMicrophoneStream } from '../utils/audioUtils';
 
 const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const [permissionState, setPermissionState] = useState<PermissionState | 'unknown' | 'prompt'>('unknown');
@@ -62,12 +63,7 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         try {
             await acquireMicLeaseReady('mic-tester');
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    deviceId: selectedDeviceId ? { exact: selectedDeviceId } : undefined,
-                    echoCancellation: true
-                }
-            });
+            const stream = await requestMicrophoneStream(selectedDeviceId || undefined);
 
             streamRef.current = stream;
             setPermissionState('granted');

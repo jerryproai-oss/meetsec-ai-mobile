@@ -233,6 +233,51 @@ export class AudioMixer {
   }
 }
 
+/**
+ * Requests a clean voice microphone MediaStream with echoCancellation,
+ * noiseSuppression, and autoGainControl, gracefully falling back if a saved
+ * deviceId is unavailable (e.g. desktop vs mobile) or a driver rejects constraints.
+ */
+export async function requestMicrophoneStream(preferredDeviceId?: string): Promise<MediaStream> {
+  const baseVoiceConstraints: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  };
+
+  if (preferredDeviceId) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          ...baseVoiceConstraints,
+          deviceId: { ideal: preferredDeviceId },
+        },
+      });
+    } catch {
+      // Fallback when saved deviceId is unavailable or Overconstrained
+    }
+  }
+
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: baseVoiceConstraints });
+  } catch {
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+  }
+}
+
+/**
+ * Connects a ScriptProcessorNode through a zero-gain sink before
+ * AudioContext.destination so browsers keep onaudioprocess ticking without
+ * ever leaking raw microphone audio back out to the speaker.
+ */
+export function connectSilentAudioSink(ctx: AudioContext, node: AudioNode): GainNode {
+  const silentGain = ctx.createGain();
+  silentGain.gain.value = 0;
+  node.connect(silentGain);
+  silentGain.connect(ctx.destination);
+  return silentGain;
+}
+
 export function downsampleBuffer(buffer: Float32Array, inputSampleRate: number, outputSampleRate: number): Float32Array {
   if (outputSampleRate >= inputSampleRate) {
     return buffer;
