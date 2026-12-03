@@ -146,17 +146,17 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
                 `}</style>
             )}
 
-            <div className="w-full max-w-md mx-auto flex flex-col items-center text-center space-y-4">
+            <div className="w-full max-w-md mx-auto flex flex-col items-center text-center space-y-5">
                 {variant === 'cooking' && (
-                    <div className="relative w-24 h-28 flex items-center justify-center mb-1" aria-hidden="true">
+                    <div className="relative w-44 h-52 sm:w-56 sm:h-64 flex items-center justify-center" aria-hidden="true">
                         {/* Subtle OLED-friendly burner glow beneath flame */}
                         <div
-                            className="absolute bottom-2 w-16 h-7 rounded-full bg-orange-500/35 blur-md"
+                            className="absolute bottom-3 w-32 h-12 sm:w-40 sm:h-14 rounded-full bg-orange-500/35 blur-xl"
                             style={{ animation: 'cookGlowPulse 1.8s ease-in-out infinite' }}
                         />
                         <svg
                             viewBox="0 0 100 120"
-                            className="w-20 h-24 overflow-visible drop-shadow-[0_0_12px_rgba(249,115,22,0.45)]"
+                            className="w-40 h-48 sm:w-52 sm:h-60 overflow-visible drop-shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                         >
                             <defs>
                                 <linearGradient id="cookOuterGrad" x1="50%" y1="100%" x2="50%" y2="0%">
@@ -235,7 +235,7 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
                         <span className="text-xs font-medium text-zinc-400 tracking-wide">{statusLabel}</span>
                     </div>
 
-                    <div className={`font-mono text-4xl font-semibold tabular-nums tracking-wider ${variant === 'cooking' ? 'text-amber-300/80' : 'text-zinc-400'}`}>
+                    <div className={`font-mono font-semibold tabular-nums tracking-wider ${variant === 'cooking' ? 'text-5xl sm:text-6xl text-amber-300/85' : 'text-4xl text-zinc-400'}`}>
                         {durationText}
                     </div>
 
