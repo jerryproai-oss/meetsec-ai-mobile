@@ -1,6 +1,6 @@
 <div align="center">
 
-# MeetSec-AI Mobile — 智慧會議秘書與跨語即時翻譯工作站
+# MeetSec-AI — 智慧會議秘書與跨語即時翻譯工作站
 
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
