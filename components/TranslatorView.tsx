@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
-import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
+import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 import { ConnectionState } from '../types';
 import { downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -283,6 +283,7 @@ const TranslatorView: React.FC = () => {
     const sessionRef = useRef<any>(null);
     const setupCompletedRef = useRef(false);
     const userStoppedRef = useRef(false);
+    const connectionGenRef = useRef(0);
     const audioContextRef = useRef<AudioContext | null>(null);
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -601,9 +602,12 @@ const TranslatorView: React.FC = () => {
 
             const attemptConnect = async (kIdx: number, mIdx: number) => {
                 if (userStoppedRef.current) return;
+                const gen = ++connectionGenRef.current;
                 const apiKey = keys[kIdx];
                 const modelName = candidates[mIdx];
                 setupCompletedRef.current = false;
+                activeRef.current = false;
+                setConnectionState(ConnectionState.CONNECTING);
 
                 const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
                 const config = {
@@ -621,24 +625,30 @@ const TranslatorView: React.FC = () => {
                     config: config,
                     callbacks: {
                         onopen: async () => {
-                            setConnectionState(ConnectionState.CONNECTED);
-                            activeRef.current = true;
+                            if (connectionGenRef.current !== gen || userStoppedRef.current) return;
                             try {
-                                sessionRef.current = await sessionPromise;
+                                const sess = await sessionPromise;
+                                if (connectionGenRef.current === gen && !userStoppedRef.current) {
+                                    sessionRef.current = sess;
+                                }
                             } catch (e) {
                                 console.error('[TranslatorLive] Failed to capture session:', e);
                             }
-                            if (mediaStreamRef.current) {
-                                startAudioStreaming(sessionPromise, mediaStreamRef.current);
-                            }
                         },
                         onmessage: async (message: LiveServerMessage) => {
-                            if (message.setupComplete) {
+                            if (connectionGenRef.current !== gen || userStoppedRef.current) return;
+                            if (message.setupComplete && !setupCompletedRef.current) {
                                 setupCompletedRef.current = true;
+                                activeRef.current = true;
+                                setConnectionState(ConnectionState.CONNECTED);
+                                if (mediaStreamRef.current) {
+                                    startAudioStreaming(sessionPromise, mediaStreamRef.current, gen);
+                                }
                             }
                             handleLiveMessage(message);
                         },
                         onclose: (e: CloseEvent) => {
+                            if (connectionGenRef.current !== gen) return;
                             console.warn(`[TranslatorLive] Closed (${modelName}). Code: ${e.code}, Reason: "${e.reason}"`);
                             activeRef.current = false;
                             try { sessionRef.current?.close?.(); } catch {}
@@ -649,9 +659,9 @@ const TranslatorView: React.FC = () => {
                                 return;
                             }
 
-                            if (!setupCompletedRef.current) {
+                            if (!setupCompletedRef.current || isAudioConfigUnsupportedError(e.code, e.reason)) {
                                 if (mIdx + 1 < candidates.length) {
-                                    console.warn(`[TranslatorLive] Setup failed (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
+                                    console.warn(`[TranslatorLive] Setup/config failed (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
                                     void attemptConnect(kIdx, mIdx + 1);
                                     return;
                                 }
@@ -670,15 +680,17 @@ const TranslatorView: React.FC = () => {
 
                             setConnectionState(ConnectionState.DISCONNECTED);
                             if (e.code !== 1000 && e.reason) {
-                                setError(`語音連線中斷：${e.reason} (Code ${e.code})`);
+                                setError(`語音連線中斷 (${modelName})：${e.reason} (Code ${e.code})`);
                             }
                             cleanupAudio();
                             releaseWakeLock();
                         },
                         onerror: (err: any) => {
+                            if (connectionGenRef.current !== gen) return;
                             const errMsg = err?.message || err?.toString() || 'Unknown error';
                             console.error(`[TranslatorLive] Error (${modelName}):`, errMsg);
-                            if (!setupCompletedRef.current && (mIdx + 1 < candidates.length || kIdx + 1 < keys.length)) {
+                            const hasMoreFallbacks = mIdx + 1 < candidates.length || kIdx + 1 < keys.length;
+                            if ((!setupCompletedRef.current || isAudioConfigUnsupportedError(undefined, errMsg)) && hasMoreFallbacks) {
                                 return;
                             }
                             setConnectionState(ConnectionState.ERROR);
@@ -703,14 +715,17 @@ const TranslatorView: React.FC = () => {
         }
     }, [settings, selectedVoice, buildSystemPrompt]);
 
-    const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
+    const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream, gen: number) => {
         if (!audioContextRef.current) return;
+
+        try { sourceNodeRef.current?.disconnect(); } catch {}
+        try { scriptProcessorRef.current?.disconnect(); } catch {}
 
         sourceNodeRef.current = audioContextRef.current.createMediaStreamSource(stream);
         scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(4096, 1, 1);
 
         scriptProcessorRef.current.onaudioprocess = (e) => {
-            if (!activeRef.current) return;
+            if (!activeRef.current || !setupCompletedRef.current || connectionGenRef.current !== gen) return;
 
             const inputData = e.inputBuffer.getChannelData(0);
             const inputSampleRate = audioContextRef.current?.sampleRate || 16000;
@@ -739,10 +754,10 @@ const TranslatorView: React.FC = () => {
 
             const pcmBlob = createPcmBlob(processedData);
             sessionPromise.then((session) => {
-                if (activeRef.current) {
+                if (activeRef.current && setupCompletedRef.current && connectionGenRef.current === gen) {
                     session.sendRealtimeInput({ audio: pcmBlob });
                 }
-            });
+            }).catch(() => {});
         };
 
         sourceNodeRef.current.connect(scriptProcessorRef.current);
@@ -855,7 +870,9 @@ const TranslatorView: React.FC = () => {
     }, []);
 
     const disconnectLive = useCallback(() => {
+        connectionGenRef.current++;
         userStoppedRef.current = true;
+        setupCompletedRef.current = false;
         activeRef.current = false;
         try { sessionRef.current?.close?.(); } catch {}
         sessionRef.current = null;

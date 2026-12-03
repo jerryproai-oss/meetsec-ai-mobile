@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
-import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
+import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 import { UserLocation, TAIWAN_QUICK_LOCATIONS, loadUserLocation, saveUserLocation, detectCurrentLocation, applyManualLocation } from '../utils/locationUtils';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
 import {
@@ -194,6 +194,7 @@ const ChatView: React.FC = () => {
     const sessionRef = useRef<any>(null);
     const setupCompletedRef = useRef(false);
     const userStoppedRef = useRef(false);
+    const connectionGenRef = useRef(0);
     const audioContextRef = useRef<AudioContext | null>(null);
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -506,14 +507,17 @@ const ChatView: React.FC = () => {
                 .slice(-8)
                 .map((m) => `${m.role === 'user' ? '使用者' : '小家人'}: ${m.text}`);
 
-            const attemptConnect = async (kIdx: number, mIdx: number) => {
+            const attemptConnect = async (kIdx: number, mIdx: number, useSearchTool = true) => {
                 if (userStoppedRef.current) return;
+                const gen = ++connectionGenRef.current;
                 const apiKey = keys[kIdx];
                 const modelName = candidates[mIdx];
                 setupCompletedRef.current = false;
+                activeRef.current = false;
+                setConnectionState(ConnectionState.CONNECTING);
 
                 const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
-                const config = {
+                const config: any = {
                     responseModalities: [Modality.AUDIO],
                     speechConfig: {
                         voiceConfig: { prebuiltVoiceConfig: { voiceName: selectedVoice } },
@@ -521,33 +525,41 @@ const ChatView: React.FC = () => {
                     inputAudioTranscription: {},
                     outputAudioTranscription: {},
                     systemInstruction: buildSystemPrompt(userLocation, 'voice', memoryStore, profiles, recentContextLines, voiceConfig),
-                    tools: [{ googleSearch: {} }],
                 };
+                if (useSearchTool) {
+                    config.tools = [{ googleSearch: {} }];
+                }
 
                 const sessionPromise = ai.live.connect({
                     model: modelName,
                     config: config,
                     callbacks: {
                         onopen: async () => {
-                            setConnectionState(ConnectionState.CONNECTED);
-                            activeRef.current = true;
+                            if (connectionGenRef.current !== gen || userStoppedRef.current) return;
                             try {
-                                sessionRef.current = await sessionPromise;
+                                const sess = await sessionPromise;
+                                if (connectionGenRef.current === gen && !userStoppedRef.current) {
+                                    sessionRef.current = sess;
+                                }
                             } catch (e) {
                                 console.error('[ChatLive] Failed to capture session:', e);
                             }
-                            if (mediaStreamRef.current) {
-                                startAudioStreaming(sessionPromise, mediaStreamRef.current);
-                            }
                         },
                         onmessage: async (message: LiveServerMessage) => {
-                            if (message.setupComplete) {
+                            if (connectionGenRef.current !== gen || userStoppedRef.current) return;
+                            if (message.setupComplete && !setupCompletedRef.current) {
                                 setupCompletedRef.current = true;
+                                activeRef.current = true;
+                                setConnectionState(ConnectionState.CONNECTED);
+                                if (mediaStreamRef.current) {
+                                    startAudioStreaming(sessionPromise, mediaStreamRef.current, gen);
+                                }
                             }
                             handleLiveMessage(message);
                         },
                         onclose: (e: CloseEvent) => {
-                            console.warn(`[ChatLive] Closed (${modelName}). Code: ${e.code}, Reason: "${e.reason}"`);
+                            if (connectionGenRef.current !== gen) return;
+                            console.warn(`[ChatLive] Closed (${modelName}, search=${useSearchTool}). Code: ${e.code}, Reason: "${e.reason}"`);
                             activeRef.current = false;
                             try { sessionRef.current?.close?.(); } catch {}
                             sessionRef.current = null;
@@ -557,15 +569,21 @@ const ChatView: React.FC = () => {
                                 return;
                             }
 
-                            if (!setupCompletedRef.current) {
+                            const configRejected = isAudioConfigUnsupportedError(e.code, e.reason);
+                            if (!setupCompletedRef.current || configRejected) {
                                 if (mIdx + 1 < candidates.length) {
-                                    console.warn(`[ChatLive] Setup failed (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
-                                    void attemptConnect(kIdx, mIdx + 1);
+                                    console.warn(`[ChatLive] Model rejected (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
+                                    void attemptConnect(kIdx, mIdx + 1, useSearchTool);
+                                    return;
+                                }
+                                if (useSearchTool) {
+                                    console.warn(`[ChatLive] Retrying ${candidates[0]} without googleSearch tool for audio compatibility...`);
+                                    void attemptConnect(kIdx, 0, false);
                                     return;
                                 }
                                 if (kIdx + 1 < keys.length) {
                                     console.warn(`[ChatLive] Trying next API key...`);
-                                    void attemptConnect(kIdx + 1, 0);
+                                    void attemptConnect(kIdx + 1, 0, true);
                                     return;
                                 }
                                 const detail = e.reason ? `${e.reason} (Code ${e.code})` : `WebSocket 關閉 (Code ${e.code})`;
@@ -586,7 +604,7 @@ const ChatView: React.FC = () => {
                                 setMessages(prev => [...prev, {
                                     id: Date.now().toString(),
                                     role: 'ai',
-                                    text: `語音連線中斷：${e.reason} (Code ${e.code})`,
+                                    text: `語音連線中斷 (${modelName})：${e.reason} (Code ${e.code})`,
                                     timestamp: Date.now()
                                 }]);
                             }
@@ -594,9 +612,11 @@ const ChatView: React.FC = () => {
                             releaseWakeLock();
                         },
                         onerror: (err: any) => {
+                            if (connectionGenRef.current !== gen) return;
                             const errMsg = err?.message || err?.toString() || 'Unknown error';
                             console.error(`[ChatLive] Error (${modelName}):`, errMsg);
-                            if (!setupCompletedRef.current && (mIdx + 1 < candidates.length || kIdx + 1 < keys.length)) {
+                            const hasMoreFallbacks = mIdx + 1 < candidates.length || useSearchTool || kIdx + 1 < keys.length;
+                            if ((!setupCompletedRef.current || isAudioConfigUnsupportedError(undefined, errMsg)) && hasMoreFallbacks) {
                                 return; // Let onclose advance fallback cleanly
                             }
                             setConnectionState(ConnectionState.ERROR);
@@ -615,7 +635,7 @@ const ChatView: React.FC = () => {
                 await sessionPromise;
             };
 
-            await attemptConnect(0, 0);
+            await attemptConnect(0, 0, true);
 
         } catch (error: any) {
             console.error('[ChatLive] Connect failed:', error);
@@ -631,14 +651,18 @@ const ChatView: React.FC = () => {
         }
     }, [settings, selectedVoice, voiceConfig, userLocation, memoryStore, profiles]);
 
-    const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream) => {
+    const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream, gen: number) => {
         if (!audioContextRef.current) return;
+
+        // Tear down any previous processor before binding a new session
+        try { sourceNodeRef.current?.disconnect(); } catch {}
+        try { scriptProcessorRef.current?.disconnect(); } catch {}
 
         sourceNodeRef.current = audioContextRef.current.createMediaStreamSource(stream);
         scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(4096, 1, 1);
 
         scriptProcessorRef.current.onaudioprocess = (e) => {
-            if (!activeRef.current) return;
+            if (!activeRef.current || !setupCompletedRef.current || connectionGenRef.current !== gen) return;
 
             const inputData = e.inputBuffer.getChannelData(0);
             const inputSampleRate = audioContextRef.current?.sampleRate || 16000;
@@ -653,7 +677,7 @@ const ChatView: React.FC = () => {
             const rms = Math.sqrt(sum / downsampledData.length);
             const baseThreshold = settings.noiseThreshold ?? 0.002;
             // When model is speaking, require ~10x louder audio to pass through
-            // This prevents background noise from triggering interruptions
+            // This prevents background noise triggering interruptions
             // while still allowing deliberate user speech to break through
             const threshold = modelSpeakingRef.current ? Math.max(baseThreshold * 10, 0.06) : baseThreshold;
 
@@ -664,10 +688,10 @@ const ChatView: React.FC = () => {
 
             const pcmBlob = createPcmBlob(processedData);
             sessionPromise.then((session) => {
-                if (activeRef.current) {
+                if (activeRef.current && setupCompletedRef.current && connectionGenRef.current === gen) {
                     session.sendRealtimeInput({ audio: pcmBlob });
                 }
-            });
+            }).catch(() => {});
         };
 
         sourceNodeRef.current.connect(scriptProcessorRef.current);
@@ -848,7 +872,9 @@ const ChatView: React.FC = () => {
         const finalized = messagesRef.current.filter((m) => !m.isPartial);
         const hadNewVoiceMessages = finalized.length - liveMsgCountAtConnectRef.current >= 2;
 
+        connectionGenRef.current++;
         userStoppedRef.current = true;
+        setupCompletedRef.current = false;
         activeRef.current = false;
         try { sessionRef.current?.close?.(); } catch {}
         sessionRef.current = null;
@@ -967,11 +993,13 @@ const ChatView: React.FC = () => {
             });
 
             // Send a tiny silence to wake up audio pipeline
-            try {
-                const silence = new Float32Array(160);
-                const pcmBlob = createPcmBlob(silence);
-                sessionRef.current.sendRealtimeInput({ audio: pcmBlob });
-            } catch {}
+            if (activeRef.current && setupCompletedRef.current && sessionRef.current) {
+                try {
+                    const silence = new Float32Array(160);
+                    const pcmBlob = createPcmBlob(silence);
+                    sessionRef.current.sendRealtimeInput({ audio: pcmBlob });
+                } catch {}
+            }
         } catch (e) {
             console.error('Failed to send text:', e);
         }

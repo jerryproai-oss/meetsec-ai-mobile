@@ -19,6 +19,23 @@ export const getLiveModelCandidates = (preferredModel?: string): string[] => {
   return [first, ...LIVE_MODEL_FALLBACKS.filter((m) => m !== first)];
 };
 
+export const isAudioConfigUnsupportedError = (code?: number, reason?: string): boolean => {
+  if (code === 1007) return true;
+  if (!reason) return false;
+  return /CONTENT_TYPE_AUDIO|not supported for this model configuration|invalid frame payload|invalid argument|not found|not supported for bidiGenerateContent/i.test(
+    reason
+  );
+};
+
+const createSilentPcmProbeChunk = () => {
+  // 160 samples (10ms) of 16kHz 16-bit mono silence (320 zero bytes)
+  const binary = '\0'.repeat(320);
+  return {
+    data: btoa(binary),
+    mimeType: 'audio/pcm;rate=16000',
+  };
+};
+
 const probeSingleLiveConnection = (
   apiKey: string,
   model: string,
@@ -27,11 +44,13 @@ const probeSingleLiveConnection = (
   return new Promise((resolve) => {
     let settled = false;
     let sessionRef: any = null;
+    let postSetupTimer: ReturnType<typeof setTimeout> | null = null;
 
     const finish = (res: { ok: true } | { ok: false; reason: string; code?: number }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (postSetupTimer) clearTimeout(postSetupTimer);
       try {
         sessionRef?.close?.();
       } catch {
@@ -46,33 +65,47 @@ const probeSingleLiveConnection = (
 
     try {
       const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
-      ai.live
-        .connect({
-          model,
-          config: {
-            responseModalities: [Modality.AUDIO],
+      const sessionPromise = ai.live.connect({
+        model,
+        config: {
+          responseModalities: [Modality.AUDIO],
+        },
+        callbacks: {
+          onopen: () => {
+            // Wait for setupComplete before sending audio probe
           },
-          callbacks: {
-            onopen: () => {
-              // Wait briefly for setupComplete or early 1007/1008 server rejection
-            },
-            onmessage: (msg: LiveServerMessage) => {
-              if (msg.setupComplete) {
+          onmessage: (msg: LiveServerMessage) => {
+            if (msg.setupComplete && !settled && !postSetupTimer) {
+              // Send one silent 10ms PCM frame to verify server accepts CONTENT_TYPE_AUDIO (catch delayed 1007)
+              sessionPromise
+                .then((session) => {
+                  sessionRef = session;
+                  if (settled) return;
+                  try {
+                    session.sendRealtimeInput({ audio: createSilentPcmProbeChunk() });
+                  } catch {
+                    // ignore send error; onclose/onerror will handle
+                  }
+                })
+                .catch(() => {});
+              postSetupTimer = setTimeout(() => {
                 finish({ ok: true });
-              }
-            },
-            onerror: (err: any) => {
-              const msg = err?.message || err?.toString() || 'WebSocket 錯誤';
-              finish({ ok: false, reason: msg });
-            },
-            onclose: (e: CloseEvent) => {
-              if (!settled) {
-                const detail = e.reason ? `${e.reason} (Code ${e.code})` : `WebSocket 關閉 (Code ${e.code})`;
-                finish({ ok: false, reason: detail, code: e.code });
-              }
-            },
+              }, 600);
+            }
           },
-        })
+          onerror: (err: any) => {
+            const msg = err?.message || err?.toString() || 'WebSocket 錯誤';
+            finish({ ok: false, reason: msg });
+          },
+          onclose: (e: CloseEvent) => {
+            if (!settled) {
+              const detail = e.reason ? `${e.reason} (Code ${e.code})` : `WebSocket 關閉 (Code ${e.code})`;
+              finish({ ok: false, reason: detail, code: e.code });
+            }
+          },
+        },
+      });
+      sessionPromise
         .then((session) => {
           sessionRef = session;
           if (settled) {

@@ -1,7 +1,7 @@
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, AudioMixer, encodeWAV, downsampleBuffer } from '../utils/audioUtils';
 import { ConnectionState } from '../types';
-import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
+import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 
 interface GeminiLiveOptions {
   apiKey: string;
@@ -52,6 +52,8 @@ export class GeminiLiveService {
   private apiKeys: string[] = [];
   private keyIndex = 0;
   private lastCloseReason = '';
+  private lastCloseCode: number | undefined = undefined;
+  private connectionGen = 0;
 
   private currentInputTranscription = '';
   private currentOutputTranscription = '';
@@ -305,13 +307,16 @@ export class GeminiLiveService {
         systemInstruction: finalSystemInstruction,
       };
 
+      const gen = ++this.connectionGen;
+      this.setupCompleted = false;
+      this.lastCloseCode = undefined;
+
       const sessionPromise = this.ai.live.connect({
         model: activeModel,
         config: config,
         callbacks: {
           onopen: async () => {
-            options.onStateChange(ConnectionState.CONNECTED);
-            this.active = true;
+            if (this.connectionGen !== gen || this.isUserInitiatedStop) return;
             this.connectionStartTime = Date.now();
             try {
               this.currentSession = await sessionPromise;
@@ -319,19 +324,19 @@ export class GeminiLiveService {
             } catch (e) {
               console.error("[GeminiLive] Failed to capturing session object:", e);
             }
-            this.startAudioStreaming(sessionPromise, combinedStream);
-
-            if (options.previousContext) {
-              // Silent mode: AI passively receives context. No active greeting.
-            }
           },
           onmessage: async (message: LiveServerMessage) => {
-            if (message.setupComplete) {
+            if (this.connectionGen !== gen || this.isUserInitiatedStop) return;
+            if (message.setupComplete && !this.setupCompleted) {
               this.setupCompleted = true;
+              this.active = true;
+              options.onStateChange(ConnectionState.CONNECTED);
+              this.startAudioStreaming(sessionPromise, combinedStream, gen);
             }
             this.handleMessage(message, options);
           },
           onclose: (e: CloseEvent) => {
+            if (this.connectionGen !== gen) return;
             console.warn(`[GeminiLive] WebSocket closed (${activeModel}). Code: ${e.code}, Reason: "${e.reason}", WasClean: ${e.wasClean}`);
             this.active = false;
             if (Date.now() - this.connectionStartTime > 5000) {
@@ -339,6 +344,7 @@ export class GeminiLiveService {
             }
 
             if (!this.isUserInitiatedStop) {
+              this.lastCloseCode = e.code;
               if (e.reason || e.code !== 1000) {
                 this.lastCloseReason = e.reason ? `${e.reason} (Code ${e.code})` : `Code ${e.code}`;
               }
@@ -349,10 +355,11 @@ export class GeminiLiveService {
             }
           },
           onerror: (err: any) => {
+            if (this.connectionGen !== gen) return;
             const errMsg = err?.message || err?.toString() || JSON.stringify(err) || 'Unknown WebSocket error';
             console.error(`[GeminiLive] WebSocket error (${activeModel}):`, errMsg, err);
             this.lastCloseReason = errMsg;
-            if (!this.setupCompleted) {
+            if (!this.setupCompleted || isAudioConfigUnsupportedError(undefined, errMsg)) {
               this.active = false;
               this.handleUnexpectedDisconnect();
               return;
@@ -373,14 +380,17 @@ export class GeminiLiveService {
     }
   }
 
-  private startAudioStreaming(sessionPromise: Promise<any>, stream: MediaStream) {
+  private startAudioStreaming(sessionPromise: Promise<any>, stream: MediaStream, gen: number) {
     if (!this.audioContext) return;
+
+    try { this.sourceNode?.disconnect(); } catch { }
+    try { this.scriptProcessor?.disconnect(); } catch { }
 
     this.sourceNode = this.audioContext.createMediaStreamSource(stream);
     this.scriptProcessor = this.audioContext.createScriptProcessor(4096, 1, 1);
 
     this.scriptProcessor.onaudioprocess = (e) => {
-      if (!this.active) return;
+      if (!this.active || !this.setupCompleted || this.connectionGen !== gen) return;
 
       const inputData = e.inputBuffer.getChannelData(0);
 
@@ -408,10 +418,10 @@ export class GeminiLiveService {
 
       const pcmBlob = createPcmBlob(processedData);
       sessionPromise.then((session) => {
-        if (this.active) {
+        if (this.active && this.setupCompleted && this.connectionGen === gen) {
           session.sendRealtimeInput({ audio: pcmBlob });
         }
-      });
+      }).catch(() => { });
     };
 
     this.sourceNode.connect(this.scriptProcessor);
@@ -510,7 +520,9 @@ export class GeminiLiveService {
   }
 
   async stop() {
+    this.connectionGen++;
     this.isUserInitiatedStop = true;
+    this.setupCompleted = false;
     this.active = false;
 
     if (this.reconnectTimeoutId) {
@@ -546,8 +558,8 @@ export class GeminiLiveService {
   private async handleUnexpectedDisconnect() {
     if (!this.currentOptions) return;
 
-    // If handshake failed before setupComplete, immediately try next fallback model or API key
-    if (!this.setupCompleted) {
+    // If handshake failed before setupComplete or model rejected audio config (e.g. Code 1007 CONTENT_TYPE_AUDIO), try next fallback model or API key
+    if (!this.setupCompleted || isAudioConfigUnsupportedError(this.lastCloseCode, this.lastCloseReason)) {
       if (this.candidateIndex + 1 < this.modelCandidates.length) {
         this.candidateIndex++;
         const nextModel = this.modelCandidates[this.candidateIndex];
