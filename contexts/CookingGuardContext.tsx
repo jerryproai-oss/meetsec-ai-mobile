@@ -1462,6 +1462,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 subtitle="🔥 螢幕省電暗屏中（持續倒數與偵測移動，勿按電源鍵鎖屏）"
                 autoDimOnDesktop={true}
                 manualDimSignal={manualDimSignal}
+                variant="cooking"
             />
         </CookingGuardContext.Provider>
     );
