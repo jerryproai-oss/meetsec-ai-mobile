@@ -4,6 +4,7 @@ import { useApp } from '../contexts/AppContext';
 import { generateMeetingMinutes, chatWithTranscript } from '../services/analysisService';
 import { parseFileToText } from '../utils/fileParser';
 import { downloadAsMarkdown, downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
+import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
 
 interface ChatMessage {
     id: string;
@@ -47,6 +48,7 @@ const AssistantPanel: React.FC = () => {
     const [isChatting, setIsChatting] = useState(false);
     const chatContainerRef = useRef<HTMLDivElement>(null);
     const [isListening, setIsListening] = useState(false);
+    useMicLease('assistant-dictation', isListening);
     const recognitionRef = useRef<any>(null);
 
     const [error, setError] = useState<string | null>(null);
@@ -350,6 +352,7 @@ const AssistantPanel: React.FC = () => {
             recognition.onerror = () => setIsListening(false);
 
             recognitionRef.current = recognition;
+            acquireMicLease('assistant-dictation');
             recognition.start();
         }
     };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { LiveProvider } from './contexts/LiveContext';
+import { CookingGuardProvider, formatCountdown, useCookingGuard } from './contexts/CookingGuardContext';
 import Transcript from './components/Transcript';
 import Controls from './components/Controls';
 
@@ -23,7 +24,13 @@ const getModelDisplayName = (modelId: string): string => {
 };
 
 const AppLayout: React.FC = () => {
-  const { isSidebarOpen, setSidebarOpen, settings, viewMode } = useApp();
+  const { isSidebarOpen, setSidebarOpen, settings, viewMode, setViewMode } = useApp();
+  const {
+    isRunning: isCookingRunning,
+    activeTask: cookingTask,
+    remainingSeconds: cookingRemainingSeconds,
+    handleConfirmStoveOff,
+  } = useCookingGuard();
 
   // Mobile Tab State: 'transcript' (default) or 'assistant'
   // using boolean: false = transcript, true = assistant
@@ -84,6 +91,42 @@ const AppLayout: React.FC = () => {
             <span>{getModelDisplayName(settings.geminiLiveModel)}</span>
           </div>
         </header>
+        )}
+
+        {/* Global Persistent Cooking Guard Status Bar (visible whenever running outside Cooking tab) */}
+        {isCookingRunning && viewMode !== 'cooking' && (
+          <div className={`z-30 shrink-0 px-3 sm:px-5 py-2 bg-gradient-to-r from-amber-500/20 via-red-500/15 to-amber-500/20 border-b border-amber-500/40 backdrop-blur-md flex items-center justify-between gap-2 ${viewMode === 'chat' ? 'pt-[max(0.6rem,env(safe-area-inset-top))] pl-16' : ''} ${viewMode === 'chat' && isSidebarOpen ? 'lg:pl-5' : ''}`}>
+            <button
+              type="button"
+              onClick={() => setViewMode('cooking')}
+              className="flex items-center gap-2 min-w-0 text-left group"
+              title="點擊返回看火守護畫面"
+            >
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-200 truncate group-hover:underline">
+                {cookingTask.icon} {cookingTask.label}看火中
+              </span>
+              <span className="font-mono font-bold text-xs sm:text-sm text-red-700 dark:text-red-300 tabular-nums shrink-0">
+                {formatCountdown(cookingRemainingSeconds)}
+              </span>
+            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('cooking')}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-900 dark:text-amber-100 text-xs font-medium transition-colors"
+              >
+                查看
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmStoveOff('button')}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition-colors"
+              >
+                ✅ 已關火
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Content Container */}
@@ -170,7 +213,9 @@ const App: React.FC = () => {
   return (
     <AppProvider>
       <LiveProvider>
-        <AppLayout />
+        <CookingGuardProvider>
+          <AppLayout />
+        </CookingGuardProvider>
       </LiveProvider>
     </AppProvider>
   );

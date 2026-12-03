@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp, THEME_PRESETS } from '../contexts/AppContext';
 import { useLive } from '../hooks/useLive';
+import { formatCountdown, useCookingGuard } from '../contexts/CookingGuardContext';
 import { parseFileToText } from '../utils/fileParser';
 import { testGeminiConnection } from '../services/geminiLive';
 import { testOpenRouterConnection, testCustomConnection } from '../services/analysisService';
@@ -72,6 +73,7 @@ const Sidebar: React.FC = () => {
 
     // Updated hook usage for new file list
     const { temporaryFiles, addTemporaryFile, removeTemporaryFile, clearTemporaryFiles, isConnected } = useLive();
+    const { isRunning: isCookingRunning, remainingSeconds: cookingRemainingSeconds } = useCookingGuard();
     const safeTemporaryFiles = temporaryFiles || []; // Safety fallback
 
     const contextFileInputRef = useRef<HTMLInputElement>(null);
@@ -412,9 +414,17 @@ const Sidebar: React.FC = () => {
                                     </div>
                                     <div className="flex flex-col items-start gap-1 min-w-0">
                                         <span className="text-base font-bold text-content">看火守護</span>
-                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">煮食定時・省電暗屏・離家警報</span>
+                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">
+                                            {isCookingRunning ? `背景看火中 · 剩 ${formatCountdown(cookingRemainingSeconds)}` : '煮食定時・省電暗屏・離家警報'}
+                                        </span>
                                     </div>
-                                    {viewMode === 'cooking' && <div className="ml-auto w-2 h-2 rounded-full bg-amber-500 shadow-md shrink-0"></div>}
+                                    {isCookingRunning ? (
+                                        <span className="ml-auto px-2 py-0.5 rounded-full bg-red-500/20 border border-red-500/40 text-red-700 dark:text-red-300 text-[11px] font-mono font-bold tabular-nums animate-pulse shrink-0">
+                                            {formatCountdown(cookingRemainingSeconds)}
+                                        </span>
+                                    ) : viewMode === 'cooking' ? (
+                                        <div className="ml-auto w-2 h-2 rounded-full bg-amber-500 shadow-md shrink-0"></div>
+                                    ) : null}
                                 </button>
 
                                 <div className="pt-2 px-1">

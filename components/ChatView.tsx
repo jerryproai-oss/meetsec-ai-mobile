@@ -22,6 +22,7 @@ import {
 } from '../utils/familyMemory';
 import { ConnectionState, KnowledgeProfile } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
 import VoicePickerGrid from './VoicePickerGrid';
 import {
     XIAOJIAREN_PERSONAS,
@@ -163,6 +164,12 @@ const ChatView: React.FC = () => {
 
     // Voice & Persona conversation state (persisted)
     const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.DISCONNECTED);
+    useMicLease(
+        'chat-live',
+        connectionState === ConnectionState.CONNECTING ||
+        connectionState === ConnectionState.CONNECTED ||
+        connectionState === ConnectionState.RECONNECTING
+    );
     const [voiceConfig, setVoiceConfig] = useState<XiaoJiaRenVoiceConfig>(() => loadXiaoJiaRenVoiceConfig());
     const selectedVoice = voiceConfig.voiceName;
     const [showVoicePanel, setShowVoicePanel] = useState(false);
@@ -480,6 +487,7 @@ const ChatView: React.FC = () => {
             }
 
             try {
+                acquireMicLease('chat-live');
                 mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,

@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { encodeWAVToBlob, encodeMP3 } from '../utils/audioUtils';
+import { acquireMicLease, releaseMicLease, useMicLease } from '../utils/micCoordinator';
 
 export interface RecorderState {
     isRecording: boolean;
@@ -16,6 +17,7 @@ export type AudioFormat = 'wav' | 'webm' | 'mp3' | 'm4a';
 
 export const useAudioRecorder = () => {
     const [isRecording, setIsRecording] = useState(false);
+    useMicLease('standalone-recorder', isRecording);
     const [isPaused, setIsPaused] = useState(false);
     const [duration, setDuration] = useState(0);
     const [volume, setVolume] = useState(0);
@@ -165,6 +167,7 @@ export const useAudioRecorder = () => {
             chunksRef.current = [];
             audioBuffersRef.current = [];
 
+            acquireMicLease('standalone-recorder');
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     deviceId: selectedDeviceId ? { exact: selectedDeviceId } : undefined,
@@ -322,6 +325,7 @@ export const useAudioRecorder = () => {
 
         } catch (err) {
             console.error('Failed to start recording', err);
+            releaseMicLease('standalone-recorder');
             await cleanupRecordingResources(true);
             isRecordingRef.current = false;
             setIsRecording(false);

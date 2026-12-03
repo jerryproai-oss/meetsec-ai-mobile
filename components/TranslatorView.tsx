@@ -6,6 +6,7 @@ import { parseApiKeys, getLiveModelCandidates } from '../utils/liveHelpers';
 import { ConnectionState } from '../types';
 import { downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
 import VoicePickerGrid from './VoicePickerGrid';
 import { loadTranslatorVoice, saveTranslatorVoice } from '../utils/voices';
@@ -266,6 +267,12 @@ const TranslatorView: React.FC = () => {
 
     // Live connection state
     const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.DISCONNECTED);
+    useMicLease(
+        'translator-live',
+        connectionState === ConnectionState.CONNECTING ||
+        connectionState === ConnectionState.CONNECTED ||
+        connectionState === ConnectionState.RECONNECTING
+    );
 
     // Partial transcription display
     const [partialInput, setPartialInput] = useState('');
@@ -579,6 +586,7 @@ const TranslatorView: React.FC = () => {
             }
 
             try {
+                acquireMicLease('translator-live');
                 mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,
