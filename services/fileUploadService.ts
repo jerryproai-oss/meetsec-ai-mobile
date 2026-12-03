@@ -1,5 +1,44 @@
-import { AppSettings } from "../types";
+import { AppSettings, KnowledgeProfile } from "../types";
 import { runWithGeminiFallback, extractGeminiText } from "../utils/geminiRetry";
+
+/**
+ * Extracts concise domain context & proper nouns from active knowledge profile and temporary files
+ * so audio transcription recognizes company terms, materials, product codes, and names accurately.
+ */
+export const buildTranscriptionContextHint = (
+  activeProfile?: KnowledgeProfile | null,
+  temporaryFiles?: { name: string; content: string }[]
+): string => {
+  const sections: string[] = [];
+
+  if (activeProfile) {
+    const profileHeader = [activeProfile.name, activeProfile.description].filter(Boolean).join(' — ');
+    if (profileHeader) {
+      sections.push(`知識庫背景：${profileHeader}`);
+    }
+    if (activeProfile.documents && activeProfile.documents.length > 0) {
+      const docSnippet = activeProfile.documents
+        .map((d) => `[${d.name}]\n${d.content.slice(0, 700)}`)
+        .join('\n')
+        .slice(0, 1600);
+      if (docSnippet.trim()) {
+        sections.push(`知識庫參考詞彙與內容：\n${docSnippet}`);
+      }
+    }
+  }
+
+  if (temporaryFiles && temporaryFiles.length > 0) {
+    const tempSnippet = temporaryFiles
+      .map((f) => `[${f.name}]\n${f.content.slice(0, 500)}`)
+      .join('\n')
+      .slice(0, 1000);
+    if (tempSnippet.trim()) {
+      sections.push(`補充參考資料：\n${tempSnippet}`);
+    }
+  }
+
+  return sections.join('\n\n').trim();
+};
 
 /**
  * Universal Transcription Service
@@ -11,11 +50,12 @@ import { runWithGeminiFallback, extractGeminiText } from "../utils/geminiRetry";
 
 export const transcribeAudioFile = async (
   file: File,
-  settings: AppSettings
+  settings: AppSettings,
+  contextHint?: string
 ): Promise<string> => {
 
   if (settings.provider === 'gemini') {
-    return await transcribeWithGemini(file, settings);
+    return await transcribeWithGemini(file, settings, contextHint);
   }
 
   if (settings.provider === 'openai') {
@@ -41,7 +81,11 @@ const FILE_CACHE_TTL_MS = 40 * 60 * 60 * 1000;
 /**
  * Google Gemini Implementation (Multimodal) with Key Rotation & Fallback
  */
-const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<string> => {
+const transcribeWithGemini = async (
+  file: File,
+  settings: AppSettings,
+  contextHint?: string
+): Promise<string> => {
   const rawKeys = settings.apiKeys.gemini;
   if (!rawKeys) {
     throw new Error("請先設定 Gemini API Key");
@@ -68,16 +112,24 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
     ? "The audio is in Japanese. Transcribe in Japanese."
     : settings.recordingLanguage === 'en-US'
       ? "The audio is in English. Transcribe in English."
-      : "The default language is Traditional Chinese (Taiwan / 繁體中文). ALL transcribed speech, speaker labels, and notes MUST strictly use Traditional Chinese (台灣正體字); NEVER output Simplified Chinese (简体中文).";
+      : settings.recordingLanguage === 'zh-TW-nan'
+        ? "The audio is spoken in Taiwan with MIXED Taiwanese Mandarin and Taiwanese Hokkien (國台語夾雜／台灣現場口語). Understand both Mandarin Chinese and Taiwanese Hokkien (Taigi / 閩南語) segments accurately by actual semantic meaning, and transcribe ALL content cleanly into Traditional Chinese (繁體中文 / 台灣正體字). Do NOT force Taiwanese Hokkien syllables into nonsensical Mandarin homophones; NEVER output Simplified Chinese."
+        : "The default language is Traditional Chinese (Taiwan / 繁體中文). ALL transcribed speech, speaker labels, and notes MUST strictly use Traditional Chinese (台灣正體字); NEVER output Simplified Chinese (简体中文).";
+
+  const contextSection = contextHint && contextHint.trim()
+    ? `\n**Domain Context & Proper Nouns (Use these exact spellings/terms when heard in the audio; do NOT invent facts not spoken in the audio):**\n${contextHint}\n`
+    : '';
 
   const systemPrompt = `
-      You are an expert audio transcriber specializing in **Speaker Diarization**.
+      You are an expert audio transcriber specializing in **Speaker Diarization** and verbatim speech-to-text.
       **Context**: ${languageInstruction}
-      **CRITICAL RULES**: 
-      1. Distinguish speakers (e.g., Speaker 1, Speaker 2) clearly.
-      2. Format each turn exactly as: "[MM:SS] Speaker Name: Content".
-      3. **MANDATORY**: You MUST insert a double newline (\n\n) after every speaker's block of text so that each speaker gets their own distinct paragraph. 
-      DO NOT output a single massive block of text.
+      ${contextSection}
+      **CRITICAL RULES**:
+      1. Transcribe the ENTIRE audio from 00:00 to the very end chronologically. Do NOT summarize, skip segments, or stop early.
+      2. Distinguish speakers (e.g., Speaker 1, Speaker 2, or real names if mentioned) clearly.
+      3. Format each turn strictly as: "[MM:SS] Speaker Name: Content".
+      4. **MANDATORY**: Insert a double newline (\n\n) after every speaker's turn so each turn gets its own paragraph.
+      5. Be strictly faithful to the spoken words: if a short portion is obscured by heavy noise or unintelligible, write [聽不清楚] instead of guessing or fabricating words.
     `;
 
   const INLINE_THRESHOLD = 15 * 1024 * 1024; // 15MB - safe for Base64 inline
@@ -177,7 +229,10 @@ const transcribeWithGemini = async (file: File, settings: AppSettings): Promise<
 
       const response = await ai.models.generateContent({
         model,
-        contents: [{ role: 'user', parts: contentParts }]
+        contents: [{ role: 'user', parts: contentParts }],
+        config: {
+          temperature: 0.1,
+        },
       });
       return extractGeminiText(response, model);
     }
@@ -199,7 +254,7 @@ const transcribeWithOpenAI = async (file: File, settings: AppSettings): Promise<
   formData.append("model", "whisper-1");
 
   // Language hint (ISO-639-1)
-  if (settings.recordingLanguage === 'zh-TW') formData.append("language", "zh");
+  if (settings.recordingLanguage === 'zh-TW' || settings.recordingLanguage === 'zh-TW-nan') formData.append("language", "zh");
   else if (settings.recordingLanguage === 'ja-JP') formData.append("language", "ja");
   else if (settings.recordingLanguage === 'en-US') formData.append("language", "en");
 

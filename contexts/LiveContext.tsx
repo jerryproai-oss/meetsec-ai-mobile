@@ -1,7 +1,7 @@
 import React, { useState, useRef, ReactNode, useEffect } from 'react';
 import { ConnectionState, Message, TemporaryFile } from '../types';
 import { GeminiLiveService } from '../services/geminiLive.ts';
-import { transcribeAudioFile } from '../services/fileUploadService';
+import { transcribeAudioFile, buildTranscriptionContextHint } from '../services/fileUploadService';
 import { useApp } from './AppContext';
 import { LiveContext } from './LiveContextCore';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -306,7 +306,9 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }]);
 
     try {
-      const transcript = await transcribeAudioFile(file, settings);
+      const activeProfile = profiles.find(p => p.id === settings.currentProfileId);
+      const contextHint = buildTranscriptionContextHint(activeProfile, temporaryFiles);
+      const transcript = await transcribeAudioFile(file, settings, contextHint);
 
       setMessages(prev => {
         const filtered = prev.filter(m => m.id !== uploadMsgId);

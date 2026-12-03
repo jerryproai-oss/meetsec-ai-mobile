@@ -63,7 +63,7 @@ export interface AppSettings {
   customModelId: string;
 
   currentProfileId: string;
-  recordingLanguage: 'zh-TW' | 'en-US' | 'ja-JP';
+  recordingLanguage: 'zh-TW' | 'zh-TW-nan' | 'en-US' | 'ja-JP';
   voiceName: string;
   selectedMicrophoneId: string;
 

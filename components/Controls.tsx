@@ -177,6 +177,25 @@ const Controls: React.FC = () => {
                             >
                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
                             </button>
+
+                            <button
+                                type="button"
+                                onClick={() => updateSettings({ recordingLanguage: settings.recordingLanguage === 'zh-TW-nan' ? 'zh-TW' : 'zh-TW-nan' })}
+                                disabled={isProcessingFile}
+                                title="點此快速切換轉錄語系（標準繁中 ／ 國台語混合）；上傳音檔前可依錄音內台語比例自行調整"
+                                aria-label="切換國台語混合模式"
+                                className={`px-2 py-1 rounded-full text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                                    settings.recordingLanguage === 'zh-TW-nan'
+                                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-800 dark:text-amber-300'
+                                        : 'bg-zinc-200/70 dark:bg-black/25 border-zinc-300 dark:border-white/10 text-zinc-700 dark:text-zinc-300 hover:text-content'
+                                }`}
+                            >
+                                {settings.recordingLanguage === 'zh-TW-nan'
+                                    ? '🇹🇼 國台語'
+                                    : settings.recordingLanguage === 'en-US'
+                                        ? '🇺🇸 EN'
+                                        : '🇹🇼 繁中'}
+                            </button>
                         </div>
                     )}
                 </div>

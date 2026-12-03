@@ -6,7 +6,7 @@ import RecordingDimOverlay from './RecordingDimOverlay';
 
 // --- Sub-Component: Recorder Tab ---
 const RecorderTab: React.FC = () => {
-    const { settings, updateSettings } = useApp();
+    const { settings, updateSettings, profiles } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
     const [manualDimSignal, setManualDimSignal] = useState(0);
     const {
@@ -158,8 +158,10 @@ const RecorderTab: React.FC = () => {
 
         try {
             const file = new File([blob], `recording.${selectedFormat}`, { type: blob.type });
-            const { transcribeAudioFile } = await import('../services/fileUploadService');
-            const transcript = await transcribeAudioFile(file, settings);
+            const { transcribeAudioFile, buildTranscriptionContextHint } = await import('../services/fileUploadService');
+            const activeProfile = profiles.find(p => p.id === settings.currentProfileId);
+            const contextHint = buildTranscriptionContextHint(activeProfile);
+            const transcript = await transcribeAudioFile(file, settings, contextHint);
             const { generateSummaryFromText } = await import('../services/analysisService');
             const summary = await generateSummaryFromText(transcript, settings, formatTime(duration));
             setSummaryResult(summary);
@@ -330,6 +332,35 @@ const RecorderTab: React.FC = () => {
                             src={audioUrl}
                             className="w-full h-10 block rounded-lg focus:outline-none"
                         />
+                    </div>
+
+                    {/* Per-recording language mode selection before transcribing */}
+                    <div className="flex w-full items-center justify-between gap-2 flex-wrap px-1">
+                        <span className="text-xs text-zinc-600 dark:text-zinc-400">轉錄辨識語系：</span>
+                        <div className="inline-flex rounded-lg bg-background p-0.5 border border-zinc-300 dark:border-zinc-700">
+                            <button
+                                type="button"
+                                onClick={() => updateSettings({ recordingLanguage: 'zh-TW' })}
+                                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                                    settings.recordingLanguage !== 'zh-TW-nan'
+                                        ? 'bg-primary text-white'
+                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                }`}
+                            >
+                                🇹🇼 標準繁中
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => updateSettings({ recordingLanguage: 'zh-TW-nan' })}
+                                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                                    settings.recordingLanguage === 'zh-TW-nan'
+                                        ? 'bg-amber-600 text-white'
+                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                }`}
+                            >
+                                🇹🇼 國台語混合
+                            </button>
+                        </div>
                     </div>
 
                     <div className="flex w-full items-center gap-2.5">

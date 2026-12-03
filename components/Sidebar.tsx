@@ -638,6 +638,7 @@ const Sidebar: React.FC = () => {
                                                 <span className="text-[0.8em] text-zinc-500 block">錄製與轉錄語言</span>
                                                 <select value={settings.recordingLanguage} onChange={(e) => updateSettings({ recordingLanguage: e.target.value as any })} className="w-full bg-zinc-900 border border-zinc-700 rounded p-2 text-[0.95em] focus:border-primary outline-none">
                                                     <option value="zh-TW">繁體中文 (台灣)</option>
+                                                    <option value="zh-TW-nan">繁體中文＋台語夾雜（國台語混合）</option>
                                                     <option value="en-US">English (US)</option>
                                                 </select>
                                             </div>

@@ -22,6 +22,7 @@ interface TranslationEntry {
 
 const LANGUAGES = [
     { code: 'zh-TW', name: '中文（繁體）', flag: '🇹🇼', langHint: 'Traditional Chinese (繁體中文 / 台灣正體字)' },
+    { code: 'zh-TW-nan', name: '國台語混合（台灣口語）', flag: '🇹🇼', langHint: 'Mixed Taiwanese Mandarin and Taiwanese Hokkien / Taigi (國台語夾雜，請依實際語意理解並以繁體中文／台灣正體字呈現)' },
     { code: 'zh-CN', name: '中文（簡體）', flag: '🇨🇳', langHint: 'Simplified Chinese (简体中文)' },
     { code: 'en-US', name: 'English', flag: '🇺🇸', langHint: 'English' },
     { code: 'ja-JP', name: '日本語', flag: '🇯🇵', langHint: 'Japanese (日本語)' },
@@ -341,13 +342,14 @@ const TranslatorView: React.FC = () => {
     const speakText = useCallback((text: string, langCode: string): Promise<void> => {
         return new Promise((resolve) => {
             if (!window.speechSynthesis) { resolve(); return; }
+            const ttsLang = langCode === 'zh-TW-nan' ? 'zh-TW' : langCode;
             const utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = langCode;
+            utterance.lang = ttsLang;
             utterance.rate = 0.92;
             const voices = window.speechSynthesis.getVoices();
-            const langPrefix = langCode.split('-')[0];
+            const langPrefix = ttsLang.split('-')[0];
             const candidates = voices
-                .filter(v => v.lang === langCode || v.lang.startsWith(langPrefix))
+                .filter(v => v.lang === ttsLang || v.lang.startsWith(langPrefix))
                 .sort((a, b) => {
                     if (!a.localService && b.localService) return -1;
                     if (a.localService && !b.localService) return 1;
@@ -517,6 +519,10 @@ const TranslatorView: React.FC = () => {
         const srcHint = getLanguageHint(sourceLang);
         const tgtName = getLanguageName(targetLang);
         const tgtHint = getLanguageHint(targetLang);
+        const hasTaigiMix = sourceLang === 'zh-TW-nan' || targetLang === 'zh-TW-nan';
+        const taigiRule = hasTaigiMix
+            ? `\n- **國台語混合處理**：若說話者同一句話中夾雜台灣國語與台語（閩南語），請依真實語意準確理解後再進行口譯，勿將台語字音直譯成無意義諧音；輸出中文時一律使用清楚流暢的台灣繁體中文。`
+            : '';
 
         if (isBidirectional) {
             return `你是一位專業的雙向即時口譯員（Bidirectional Live Interpreter）。
@@ -528,7 +534,7 @@ const TranslatorView: React.FC = () => {
 
 ## 絕對規則
 1. **只回覆翻譯結果**。不要加任何解釋、評論、問候語或「這句的意思是...」。
-2. **回覆只能使用對應的目標語言**，不可夾雜第三種語言；若翻譯成「中文（繁體）」，嚴格使用台灣繁體中文（正體字），嚴禁簡體中文。
+2. **回覆只能使用對應的目標語言**，不可夾雜第三種語言；若翻譯成「中文（繁體）」或台灣語言，嚴格使用台灣繁體中文（正體字），嚴禁簡體中文。${taigiRule}
 3. 自動依據說話者的語氣、正式程度與商業／製造業情境精準傳意，不增刪原意。
 4. 若為招呼語（例如你好、Hello），直接翻成另一邊的自然招呼語。
 5. 若完全聽不清楚內容，用與上一句對應的語言簡短提示再說一次。
@@ -542,7 +548,7 @@ const TranslatorView: React.FC = () => {
 
 ## 絕對規則
 1. **只回覆翻譯結果**。不要加任何解釋、評論、問候語或寒暄。
-2. **回覆必須完全使用 ${tgtName}**，不可夾雜其他語言；若目標語言為繁體中文，嚴格使用台灣繁體中文（正體字）。
+2. **回覆必須完全使用 ${tgtName}**，不可夾雜其他語言；若目標語言為繁體中文或台灣語言，嚴格使用台灣繁體中文（正體字）。${taigiRule}
 3. 保持原文的語氣、正式程度和情感。
 4. 如果使用者說「你好」或其他招呼語，直接翻譯成 ${tgtName} 的對應打招呼用語。
 5. 如果無法聽清使用者說的話，用 ${tgtName} 說「請再說一次」。
@@ -882,7 +888,7 @@ const TranslatorView: React.FC = () => {
         const tgtName = getLanguageName(resolvedPair.targetCode);
         const tgtHint = getLanguageHint(resolvedPair.targetCode);
 
-        const prompt = `You are a professional translator.\n\n## CRITICAL RULE:\nYou MUST translate into ${tgtName} (${tgtHint}).\nDo NOT translate into any other language.\nThe output MUST be written entirely in ${tgtName}.${resolvedPair.targetCode === 'zh-TW' ? ' Strictly use Traditional Chinese (繁體中文／台灣正體字), never Simplified Chinese.' : ''}\n\n## Task:\nTranslate the following text from ${srcName} into ${tgtName}.\n\n## Rules:\n- Output ONLY the translated text in ${tgtName}, nothing else.\n- Do NOT add any explanations, notes, or annotations.\n- Maintain the original tone and formality.\n\n## Text to translate:\n${text}`;
+        const prompt = `You are a professional translator.\n\n## CRITICAL RULE:\nYou MUST translate into ${tgtName} (${tgtHint}).\nDo NOT translate into any other language.\nThe output MUST be written entirely in ${tgtName}.${(resolvedPair.targetCode === 'zh-TW' || resolvedPair.targetCode === 'zh-TW-nan') ? ' Strictly use Traditional Chinese (繁體中文／台灣正體字), never Simplified Chinese.' : ''}\n\n## Task:\nTranslate the following text from ${srcName} into ${tgtName}.\n\n## Rules:\n- Output ONLY the translated text in ${tgtName}, nothing else.\n- Do NOT add any explanations, notes, or annotations.\n- Maintain the original tone and formality.\n\n## Text to translate:\n${text}`;
 
         const primaryModel = settings.geminiAnalysisModel || 'gemini-3.8-flash';
 

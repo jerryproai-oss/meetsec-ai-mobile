@@ -335,7 +335,7 @@ const AssistantPanel: React.FC = () => {
             }
 
             const recognition = new SpeechRecognition();
-            recognition.lang = settings.recordingLanguage;
+            recognition.lang = settings.recordingLanguage === 'zh-TW-nan' ? 'zh-TW' : (settings.recordingLanguage || 'zh-TW');
             recognition.continuous = false;
             recognition.interimResults = false;
 

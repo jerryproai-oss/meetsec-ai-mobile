@@ -282,6 +282,10 @@ export class GeminiLiveService {
         languagePrompt = "這場會議主要使用 English (US) 進行語音轉錄；除非使用者明確指定英文，否則 AI 對話回覆預設使用繁體中文（台灣）。";
       } else if (options.recordingLanguage === 'ja-JP') {
         languagePrompt = "這場會議主要使用日本語進行語音轉錄；除非使用者明確指定日文，否則 AI 對話回覆預設使用繁體中文（台灣）。";
+      } else if (options.recordingLanguage === 'zh-TW-nan') {
+        languagePrompt = `【語言預設規範（國台語混合／台灣現場口語模式）】
+1. 與會者會自然混用「台灣國語」與「台語／臺灣閩南語」（例如同一句中穿插台語詞彙、俗語或口音）。請依實際語意精準理解國台語夾雜內容，不可將台語發音硬猜成毫無關聯的國語諧音錯字。
+2. 所有即時語音轉錄（inputAudioTranscription）、AI 回應轉錄（outputAudioTranscription）與文字回覆，一律輸出清楚順暢的【繁體中文（台灣正體字）】，嚴禁使用簡體中文。`;
       } else {
         languagePrompt = `【語言預設規範（極重要）】
 本系統所有對話與內容一律以【繁體中文（台灣正體字）】為預設語言：

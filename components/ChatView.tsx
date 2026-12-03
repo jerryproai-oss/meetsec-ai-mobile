@@ -96,9 +96,12 @@ const buildSystemPrompt = (
 
     const selectedPersona = XIAOJIAREN_PERSONAS.find((p) => p.id === voiceConfig?.personaId) || XIAOJIAREN_PERSONAS[0];
     const customNote = voiceConfig?.customStyleNote?.trim();
+    const taigiRule = voiceConfig?.understandTaigiMix
+        ? `\n- 語音／方言理解：使用者可能會夾雜台灣國語與台語（閩南語）交談，請依語意自然聽懂國台語混合內容並以流暢的台灣繁體中文回應。`
+        : '';
     const personaSection = `\n## 【目前角色語氣設定】\n- 風格模式：${selectedPersona.label}（${selectedPersona.promptDirective}）${
         customNote ? `\n- 使用者自訂補充要求：${customNote}` : ''
-    }\n`;
+    }${taigiRule}\n`;
 
     const modeSection =
         mode === 'voice'
@@ -1497,6 +1500,18 @@ const ChatView: React.FC = () => {
                                 placeholder="自訂稱呼或語氣備註（選填，例：稱呼我 Jerry、語氣像老朋友）"
                                 className="w-full bg-surface dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-content placeholder:text-zinc-500 focus:outline-none focus:border-purple-500"
                             />
+                            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface/80 dark:bg-zinc-900/70 border border-zinc-300 dark:border-zinc-700/80 cursor-pointer">
+                                <span className="text-xs text-content">
+                                    🇹🇼 <strong>國台語混合理解</strong>
+                                    <span className="text-[11px] text-zinc-600 dark:text-zinc-400 ml-1.5">（說話常夾雜台語時開啟）</span>
+                                </span>
+                                <input
+                                    type="checkbox"
+                                    checked={voiceConfig.understandTaigiMix === true}
+                                    onChange={(e) => updateVoiceConfig({ understandTaigiMix: e.target.checked })}
+                                    className="w-4 h-4 accent-purple-600 cursor-pointer"
+                                />
+                            </label>
                         </div>
                         <p className="text-xs text-zinc-600 dark:text-zinc-400">✨ 已自動記憶您的語音與角色風格偏好</p>
                     </div>

@@ -106,12 +106,14 @@ export interface XiaoJiaRenVoiceConfig {
     voiceName: string;
     personaId: string;
     customStyleNote: string;
+    understandTaigiMix?: boolean;
 }
 
 export const DEFAULT_XIAOJIAREN_VOICE_CONFIG: XiaoJiaRenVoiceConfig = {
     voiceName: 'Sulafat',
     personaId: 'warm_family',
     customStyleNote: '',
+    understandTaigiMix: false,
 };
 
 export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
@@ -127,6 +129,7 @@ export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
                 ? parsed.personaId
                 : DEFAULT_XIAOJIAREN_VOICE_CONFIG.personaId,
             customStyleNote: typeof parsed.customStyleNote === 'string' ? parsed.customStyleNote : '',
+            understandTaigiMix: parsed.understandTaigiMix === true,
         };
     } catch {
         return DEFAULT_XIAOJIAREN_VOICE_CONFIG;
