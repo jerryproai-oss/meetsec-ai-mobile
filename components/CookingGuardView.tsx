@@ -9,6 +9,7 @@ import { findVoiceOption, loadXiaoJiaRenVoiceConfig } from '../utils/voices';
 import RecordingDimOverlay from './RecordingDimOverlay';
 
 const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
+const COOKING_MIDWAY_MINS_KEY = 'meetsec_cooking_midway_mins_v1';
 const COOKING_DISTANCE_METERS_KEY = 'meetsec_cooking_distance_m_v1';
 const COOKING_VOICE_DISMISS_KEY = 'meetsec_cooking_voice_dismiss_v1';
 const MAX_INITIAL_ACCURACY_METERS = 85;
@@ -40,17 +41,27 @@ const COOK_TASK_PRESETS: CookTaskPreset[] = [
     { id: 'fry', label: '煎煮 / 炒菜', icon: '🍳', defaultMinutes: 8 },
 ];
 
-const loadDefaultMinutes = (): number => {
+const loadClampedNumber = (key: string, fallback: number, min: number, max: number): number => {
     try {
-        const raw = localStorage.getItem(COOKING_DEFAULT_MINS_KEY);
+        const raw = localStorage.getItem(key);
         const parsed = raw ? Number(raw) : NaN;
-        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 180) {
+        if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
             return Math.round(parsed);
         }
     } catch {
         // Ignore storage error
     }
-    return 10;
+    return fallback;
+};
+
+const saveClampedNumber = (key: string, value: number, min: number, max: number): number => {
+    const clamped = Math.max(min, Math.min(max, Math.round(value)));
+    try {
+        localStorage.setItem(key, String(clamped));
+    } catch {
+        // Ignore storage error
+    }
+    return clamped;
 };
 
 const loadPreferredDistance = (): MovementSensitivityMeters => {
@@ -153,10 +164,15 @@ const CookingGuardView: React.FC = () => {
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
 
     const [selectedTaskId, setSelectedTaskId] = useState<string>('soup');
-    const [targetMinutes, setTargetMinutes] = useState<number>(() => loadDefaultMinutes());
+    const [targetMinutes, setTargetMinutes] = useState<number>(() =>
+        loadClampedNumber(COOKING_DEFAULT_MINS_KEY, 10, 1, 180)
+    );
     const [enableMovementGuard, setEnableMovementGuard] = useState<boolean>(true);
     const [movementDistanceMeters, setMovementDistanceMeters] = useState<MovementSensitivityMeters>(() => loadPreferredDistance());
     const [enableMidwayCheckIn, setEnableMidwayCheckIn] = useState<boolean>(false);
+    const [midwayIntervalMinutes, setMidwayIntervalMinutes] = useState<number>(() =>
+        loadClampedNumber(COOKING_MIDWAY_MINS_KEY, 10, 1, 60)
+    );
     const [voiceSupported] = useState<boolean>(() => getSpeechRecognitionConstructor() !== null);
     const [enableVoiceDismiss, setEnableVoiceDismiss] = useState<boolean>(
         () => loadPreferredVoiceDismiss() && getSpeechRecognitionConstructor() !== null
@@ -207,13 +223,11 @@ const CookingGuardView: React.FC = () => {
     const activeTask = COOK_TASK_PRESETS.find((t) => t.id === selectedTaskId) || COOK_TASK_PRESETS[0];
 
     const savePreferredMinutes = (mins: number) => {
-        const clamped = Math.max(1, Math.min(180, Math.round(mins)));
-        setTargetMinutes(clamped);
-        try {
-            localStorage.setItem(COOKING_DEFAULT_MINS_KEY, String(clamped));
-        } catch {
-            // Ignore
-        }
+        setTargetMinutes(saveClampedNumber(COOKING_DEFAULT_MINS_KEY, mins, 1, 180));
+    };
+
+    const savePreferredMidwayMinutes = (mins: number) => {
+        setMidwayIntervalMinutes(saveClampedNumber(COOKING_MIDWAY_MINS_KEY, mins, 1, 60));
     };
 
     const savePreferredDistance = (meters: MovementSensitivityMeters) => {
@@ -817,8 +831,7 @@ const CookingGuardView: React.FC = () => {
 
         startMovementWatch();
 
-        const intervalSecs = activeTask.loopCheckInMinutes || 10;
-        startCountdownTick(activeTask.label, intervalSecs, enableMidwayCheckIn);
+        startCountdownTick(activeTask.label, midwayIntervalMinutes, enableMidwayCheckIn);
     };
 
     // Immediate catch-up check if mobile tab resumes from sleep/switch
@@ -897,8 +910,7 @@ const CookingGuardView: React.FC = () => {
         setRemainingSeconds(Math.max(1, newRem));
 
         if (timerIntervalRef.current === null) {
-            const intervalSecs = activeTask.loopCheckInMinutes || 10;
-            startCountdownTick(activeTask.label, intervalSecs, enableMidwayCheckIn);
+            startCountdownTick(activeTask.label, midwayIntervalMinutes, enableMidwayCheckIn);
         }
     };
 
@@ -1043,20 +1055,62 @@ const CookingGuardView: React.FC = () => {
                             )}
                         </div>
 
-                        <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 cursor-pointer">
-                            <div>
-                                <p className="text-xs font-semibold text-content">🔁 中途溫馨關切（每 10 分鐘口頭提示）</p>
-                                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
-                                    適合燉湯／滷味，每隔一段時間輕聲提醒看一下火候水量
-                                </p>
-                            </div>
-                            <input
-                                type="checkbox"
-                                checked={enableMidwayCheckIn}
-                                onChange={(e) => setEnableMidwayCheckIn(e.target.checked)}
-                                className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0"
-                            />
-                        </label>
+                        <div className="p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                            <label className="flex items-start justify-between gap-3 cursor-pointer">
+                                <div>
+                                    <p className="text-xs font-semibold text-content">
+                                        🔁 中途溫馨關切（每 {midwayIntervalMinutes} 分鐘口頭提示）
+                                    </p>
+                                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
+                                        適合燉湯／滷味，每隔設定分鐘數輕聲提醒看一下火候水量
+                                    </p>
+                                </div>
+                                <input
+                                    type="checkbox"
+                                    checked={enableMidwayCheckIn}
+                                    onChange={(e) => setEnableMidwayCheckIn(e.target.checked)}
+                                    className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0"
+                                />
+                            </label>
+
+                            {enableMidwayCheckIn && (
+                                <div className="space-y-2 pt-1">
+                                    <div className="grid grid-cols-5 gap-1.5">
+                                        {[2, 3, 5, 10, 15].map((mins) => (
+                                            <button
+                                                key={mins}
+                                                type="button"
+                                                onClick={() => savePreferredMidwayMinutes(mins)}
+                                                className={`py-1.5 rounded-lg border text-[11px] font-semibold transition-all ${
+                                                    midwayIntervalMinutes === mins
+                                                        ? 'bg-amber-500/15 border-amber-500/70 text-content'
+                                                        : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/40'
+                                                }`}
+                                            >
+                                                每 {mins} 分
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400">自訂關切間隔：</span>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={60}
+                                            value={midwayIntervalMinutes}
+                                            onChange={(e) => savePreferredMidwayMinutes(Number(e.target.value) || 1)}
+                                            className="w-20 bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-0.5 text-xs font-mono text-content focus:outline-none focus:border-amber-500"
+                                        />
+                                        <span className="text-[11px] text-zinc-500">分鐘（1～60）</span>
+                                    </div>
+                                    {midwayIntervalMinutes >= targetMinutes && (
+                                        <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                                            💡 目前關切間隔（{midwayIntervalMinutes} 分）已大於或等於總看火時間（{targetMinutes} 分），建議調小於 {targetMinutes} 分才會中途提前提醒喔
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
 
                         <label className={`flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 ${voiceSupported ? 'cursor-pointer' : 'opacity-65 cursor-not-allowed'}`}>
                             <div>
