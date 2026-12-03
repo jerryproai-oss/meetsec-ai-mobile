@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer } from '../utils/audioUtils';
@@ -30,6 +30,17 @@ const LANGUAGES = [
 ];
 
 const BIDIRECTIONAL_STORAGE_KEY = 'meetsec_translator_bidirectional_v1';
+const TRANSLATOR_LAYOUT_KEY = 'meetsec_translator_layout_v1';
+const TRANSLATOR_FONTSIZE_KEY = 'meetsec_translator_fontsize_v1';
+
+type TranslatorLayoutMode = 'split' | 'list';
+type TranslatorFontSize = 'md' | 'lg' | 'xl';
+
+const FONT_SIZE_CLASSES: Record<TranslatorFontSize, string> = {
+    md: 'text-sm leading-relaxed',
+    lg: 'text-base leading-relaxed',
+    xl: 'text-lg leading-relaxed',
+};
 
 const loadBidirectionalPreference = (): boolean => {
     try {
@@ -38,6 +49,181 @@ const loadBidirectionalPreference = (): boolean => {
     } catch {
         return true;
     }
+};
+
+const loadLayoutPreference = (): TranslatorLayoutMode => {
+    try {
+        const raw = localStorage.getItem(TRANSLATOR_LAYOUT_KEY);
+        return raw === 'list' ? 'list' : 'split';
+    } catch {
+        return 'split';
+    }
+};
+
+const loadFontSizePreference = (): TranslatorFontSize => {
+    try {
+        const raw = localStorage.getItem(TRANSLATOR_FONTSIZE_KEY);
+        if (raw === 'lg' || raw === 'xl' || raw === 'md') return raw;
+        return 'md';
+    } catch {
+        return 'md';
+    }
+};
+
+interface PaneMessageItem {
+    id: string;
+    speakerOrigin: 'self' | 'other';
+    badge: string;
+    text: string;
+    langCode: string;
+    isPartial?: boolean;
+    partialKind?: 'listening' | 'translating';
+}
+
+interface LanguageWindowPaneProps {
+    flag: string;
+    langName: string;
+    roleTitle: string;
+    langCode: string;
+    items: PaneMessageItem[];
+    partialItem: PaneMessageItem | null;
+    fontSizeClass: string;
+    scrollRef: React.RefObject<HTMLDivElement | null>;
+    onSpeak: (text: string, langCode: string) => void;
+    onCopy: (text: string) => void;
+    accentTone: 'blue' | 'emerald';
+    isFlipped?: boolean;
+    onToggleFlip?: () => void;
+    containerClassName?: string;
+}
+
+const LanguageWindowPane: React.FC<LanguageWindowPaneProps> = ({
+    flag,
+    langName,
+    roleTitle,
+    items,
+    partialItem,
+    fontSizeClass,
+    scrollRef,
+    onSpeak,
+    onCopy,
+    accentTone,
+    isFlipped = false,
+    onToggleFlip,
+    containerClassName = '',
+}) => {
+    const headerAccent =
+        accentTone === 'emerald'
+            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+            : 'border-blue-500/35 bg-blue-500/10 text-blue-800 dark:text-blue-300';
+
+    return (
+        <section
+            aria-label={`${langName} 對話譯文視窗`}
+            className={`flex flex-col min-h-0 rounded-2xl border border-zinc-300/80 dark:border-zinc-800 bg-surface/85 backdrop-blur-sm shadow-sm overflow-hidden transition-transform duration-300 ${
+                isFlipped ? 'rotate-180' : ''
+            } ${containerClassName}`}
+        >
+            {/* Window Header */}
+            <div className={`shrink-0 px-3.5 py-2 border-b flex items-center justify-between gap-2 ${headerAccent}`}>
+                <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-base leading-none">{flag}</span>
+                    <span className="text-xs font-bold truncate">{langName}</span>
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-background/70 dark:bg-zinc-900/70 text-zinc-700 dark:text-zinc-300 shrink-0">
+                        {roleTitle}
+                    </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                    {onToggleFlip && (
+                        <button
+                            type="button"
+                            onClick={onToggleFlip}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors ${
+                                isFlipped
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-background/80 dark:bg-zinc-900/80 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-emerald-500'
+                            }`}
+                            title="180° 旋轉此視窗以便面對面溝通"
+                        >
+                            🔄 {isFlipped ? '已翻轉' : '面對面翻轉'}
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            {/* Scrollable Messages */}
+            <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
+                {items.length === 0 && !partialItem ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center px-3 py-4 text-zinc-500 dark:text-zinc-400">
+                        <p className="text-xs font-medium">
+                            {langName} 對話與譯文將顯示於此
+                        </p>
+                    </div>
+                ) : (
+                    <>
+                        {items.map((item) => {
+                            const isSelfOrigin = item.speakerOrigin === 'self';
+                            return (
+                                <div
+                                    key={item.id}
+                                    className={`rounded-xl px-3 py-2.5 border border-l-4 transition-all ${
+                                        isSelfOrigin
+                                            ? 'bg-blue-500/10 dark:bg-blue-500/10 border-zinc-200 dark:border-zinc-800 border-l-blue-500'
+                                            : 'bg-emerald-500/10 dark:bg-emerald-500/10 border-zinc-200 dark:border-zinc-800 border-l-emerald-500'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                        <span className={`text-[11px] font-semibold ${
+                                            isSelfOrigin ? 'text-blue-700 dark:text-blue-300' : 'text-emerald-700 dark:text-emerald-300'
+                                        }`}>
+                                            {item.badge}
+                                        </span>
+                                        <div className="flex items-center gap-0.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => onSpeak(item.text, item.langCode)}
+                                                className="p-1 text-zinc-600 dark:text-zinc-400 hover:text-content rounded"
+                                                title="朗讀此句"
+                                                aria-label="朗讀此句"
+                                            >
+                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072M17.95 6.05a8 8 0 010 11.9M6.5 8.8l4.14-3.45a.75.75 0 011.36.45v12.4a.75.75 0 01-1.36.45L6.5 15.2H4a1 1 0 01-1-1v-4.4a1 1 0 011-1h2.5z" /></svg>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => onCopy(item.text)}
+                                                className="p-1 text-zinc-600 dark:text-zinc-400 hover:text-content rounded"
+                                                title="複製此句"
+                                                aria-label="複製此句"
+                                            >
+                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p className={`text-content font-medium break-words ${fontSizeClass}`}>
+                                        {item.text}
+                                    </p>
+                                </div>
+                            );
+                        })}
+
+                        {partialItem && (
+                            <div className="rounded-xl px-3 py-2.5 border border-emerald-500/45 bg-emerald-500/10 animate-pulse">
+                                <div className="flex items-center gap-1.5 mb-1">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                        {partialItem.badge}
+                                    </span>
+                                </div>
+                                <p className={`text-content italic break-words ${fontSizeClass}`}>
+                                    {partialItem.text}
+                                </p>
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
+        </section>
+    );
 };
 
 /**
@@ -78,6 +264,9 @@ const TranslatorView: React.FC = () => {
     const [sourceLang, setSourceLang] = useState('zh-TW');
     const [targetLang, setTargetLang] = useState('en-US');
     const [isBidirectional, setIsBidirectional] = useState<boolean>(() => loadBidirectionalPreference());
+    const [layoutMode, setLayoutMode] = useState<TranslatorLayoutMode>(() => loadLayoutPreference());
+    const [fontSize, setFontSize] = useState<TranslatorFontSize>(() => loadFontSizePreference());
+    const [isOpponentFlipped, setIsOpponentFlipped] = useState(false);
     const [history, setHistory] = useState<TranslationEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [showSettings, setShowSettings] = useState(false);
@@ -128,6 +317,8 @@ const TranslatorView: React.FC = () => {
     const isBidirectionalRef = useRef(isBidirectional);
 
     const historyContainerRef = useRef<HTMLDivElement>(null);
+    const paneARef = useRef<HTMLDivElement>(null);
+    const paneBRef = useRef<HTMLDivElement>(null);
 
     // Keep refs in sync
     useEffect(() => { sourceLangRef.current = sourceLang; }, [sourceLang]);
@@ -142,10 +333,24 @@ const TranslatorView: React.FC = () => {
     }, [isBidirectional]);
 
     useEffect(() => {
+        try { localStorage.setItem(TRANSLATOR_LAYOUT_KEY, layoutMode); } catch {}
+    }, [layoutMode]);
+
+    useEffect(() => {
+        try { localStorage.setItem(TRANSLATOR_FONTSIZE_KEY, fontSize); } catch {}
+    }, [fontSize]);
+
+    useEffect(() => {
         if (historyContainerRef.current) {
             historyContainerRef.current.scrollTop = historyContainerRef.current.scrollHeight;
         }
-    }, [history, partialInput, partialOutput]);
+        if (paneARef.current) {
+            paneARef.current.scrollTop = paneARef.current.scrollHeight;
+        }
+        if (paneBRef.current) {
+            paneBRef.current.scrollTop = paneBRef.current.scrollHeight;
+        }
+    }, [history, partialInput, partialOutput, layoutMode]);
 
     // Cleanup on unmount
     useEffect(() => {
@@ -209,6 +414,117 @@ const TranslatorView: React.FC = () => {
 
     const getLanguageName = (code: string) => LANGUAGES.find(l => l.code === code)?.name || code;
     const getLanguageHint = (code: string) => LANGUAGES.find(l => l.code === code)?.langHint || code;
+    const getLanguageFlag = (code: string) => LANGUAGES.find(l => l.code === code)?.flag || '🌐';
+
+    const fontSizeClass = FONT_SIZE_CLASSES[fontSize];
+
+    // Partition conversation entries & live streaming deltas into Language A and Language B windows
+    const { paneAItems, paneBItems, partialPaneA, partialPaneB } = useMemo(() => {
+        const aItems: PaneMessageItem[] = [];
+        const bItems: PaneMessageItem[] = [];
+
+        for (const entry of history) {
+            const spokenByB = isBidirectional && (
+                entry.sourceLangCode === targetLang ||
+                (!entry.sourceLangCode && entry.sourceLang === getLanguageName(targetLang))
+            );
+
+            if (!spokenByB) {
+                aItems.push({
+                    id: `${entry.id}-a`,
+                    speakerOrigin: 'self',
+                    badge: '我方說（原文）',
+                    text: entry.source,
+                    langCode: entry.sourceLangCode || sourceLang,
+                });
+                bItems.push({
+                    id: `${entry.id}-b`,
+                    speakerOrigin: 'self',
+                    badge: '譯給對方',
+                    text: entry.translated,
+                    langCode: entry.targetLangCode || targetLang,
+                });
+            } else {
+                aItems.push({
+                    id: `${entry.id}-a`,
+                    speakerOrigin: 'other',
+                    badge: '對方說（譯文）',
+                    text: entry.translated,
+                    langCode: entry.targetLangCode || sourceLang,
+                });
+                bItems.push({
+                    id: `${entry.id}-b`,
+                    speakerOrigin: 'other',
+                    badge: '對方說（原文）',
+                    text: entry.source,
+                    langCode: entry.sourceLangCode || targetLang,
+                });
+            }
+        }
+
+        let pA: PaneMessageItem | null = null;
+        let pB: PaneMessageItem | null = null;
+
+        if (partialInput || partialOutput) {
+            let inputBelongsToB = false;
+            if (isBidirectional) {
+                if (partialInput) {
+                    const pair = inferLangPairOrder(partialInput, sourceLang, targetLang);
+                    inputBelongsToB = pair.sourceCode === targetLang;
+                } else if (partialOutput) {
+                    const pair = inferLangPairOrder(partialOutput, sourceLang, targetLang);
+                    // If translated output is already Language A, then the speaker was Language B
+                    inputBelongsToB = pair.sourceCode === sourceLang;
+                }
+            }
+
+            if (!inputBelongsToB) {
+                if (partialInput) {
+                    pA = {
+                        id: 'partial-a',
+                        speakerOrigin: 'self',
+                        badge: '我方辨識中...',
+                        text: partialInput,
+                        langCode: sourceLang,
+                        isPartial: true,
+                    };
+                }
+                if (partialOutput) {
+                    pB = {
+                        id: 'partial-b',
+                        speakerOrigin: 'self',
+                        badge: '即時翻譯中...',
+                        text: partialOutput,
+                        langCode: targetLang,
+                        isPartial: true,
+                    };
+                }
+            } else {
+                if (partialInput) {
+                    pB = {
+                        id: 'partial-b',
+                        speakerOrigin: 'other',
+                        badge: '對方辨識中...',
+                        text: partialInput,
+                        langCode: targetLang,
+                        isPartial: true,
+                    };
+                }
+                if (partialOutput) {
+                    pA = {
+                        id: 'partial-a',
+                        speakerOrigin: 'other',
+                        badge: '即時翻回中...',
+                        text: partialOutput,
+                        langCode: sourceLang,
+                        isPartial: true,
+                    };
+                }
+            }
+        }
+
+        return { paneAItems: aItems, paneBItems: bItems, partialPaneA: pA, partialPaneB: pB };
+    }, [history, partialInput, partialOutput, sourceLang, targetLang, isBidirectional]);
 
     const swapLanguages = () => {
         if (connectionState === ConnectionState.CONNECTED) {
@@ -775,43 +1091,102 @@ const TranslatorView: React.FC = () => {
                 {/* Direction Mode & Language Selector */}
                 <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="inline-flex rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (!isBidirectional) {
-                                        if (isConnected) disconnectLive();
-                                        setIsBidirectional(true);
-                                    }
-                                }}
-                                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-                                    isBidirectional
-                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
-                                }`}
-                            >
-                                ⇄ 雙向自動互譯
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (isBidirectional) {
-                                        if (isConnected) disconnectLive();
-                                        setIsBidirectional(false);
-                                    }
-                                }}
-                                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-                                    !isBidirectional
-                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                        : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
-                                }`}
-                            >
-                                → 單向翻譯
-                            </button>
+                        <div className="flex items-center gap-2 flex-wrap">
+                            {/* Direction Toggle */}
+                            <div className="inline-flex rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (!isBidirectional) {
+                                            if (isConnected) disconnectLive();
+                                            setIsBidirectional(true);
+                                        }
+                                    }}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                                        isBidirectional
+                                            ? 'bg-emerald-600 text-white shadow-sm'
+                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                    }`}
+                                >
+                                    ⇄ 雙向自動互譯
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (isBidirectional) {
+                                            if (isConnected) disconnectLive();
+                                            setIsBidirectional(false);
+                                        }
+                                    }}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                                        !isBidirectional
+                                            ? 'bg-emerald-600 text-white shadow-sm'
+                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                    }`}
+                                >
+                                    → 單向翻譯
+                                </button>
+                            </div>
+
+                            {/* Split vs List Layout Toggle */}
+                            <div className="inline-flex rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80">
+                                <button
+                                    type="button"
+                                    onClick={() => setLayoutMode('split')}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                                        layoutMode === 'split'
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                    }`}
+                                >
+                                    🪟 雙視窗
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setLayoutMode('list')}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                                        layoutMode === 'list'
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                    }`}
+                                >
+                                    📋 逐句對照
+                                </button>
+                            </div>
                         </div>
-                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                            {isBidirectional ? '雙方輪流說話即自動互譯（含防回音抑制）' : '僅翻譯左側來源語言至右側'}
-                        </span>
+
+                        {/* Font Size + Quick Unflip Controls */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            {layoutMode === 'split' && isOpponentFlipped && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsOpponentFlipped(false)}
+                                    className="px-2 py-1 rounded-md text-[11px] font-medium bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border border-emerald-500/40"
+                                >
+                                    🔄 取消翻轉
+                                </button>
+                            )}
+                            <div className="inline-flex items-center rounded-lg bg-background/80 p-0.5 border border-zinc-300 dark:border-zinc-700/80" title="譯文字級大小">
+                                {([
+                                    { id: 'md' as TranslatorFontSize, label: '標準' },
+                                    { id: 'lg' as TranslatorFontSize, label: '大字' },
+                                    { id: 'xl' as TranslatorFontSize, label: '特大' },
+                                ]).map((sz) => (
+                                    <button
+                                        key={sz.id}
+                                        type="button"
+                                        onClick={() => setFontSize(sz.id)}
+                                        className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                                            fontSize === sz.id
+                                                ? 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900'
+                                                : 'text-zinc-600 dark:text-zinc-400 hover:text-content'
+                                        }`}
+                                    >
+                                        {sz.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
                     </div>
 
                     <div className="flex items-center gap-2 justify-center">
@@ -858,7 +1233,44 @@ const TranslatorView: React.FC = () => {
                 </div>
             </div>
 
-            {/* Translation History */}
+            {/* Translation Area: Split Dual-Window OR Unified List */}
+            {layoutMode === 'split' ? (
+                <div className="flex-1 min-h-0 px-3 sm:px-6 py-3 grid grid-cols-1 grid-rows-2 md:grid-rows-1 md:grid-cols-2 gap-3 z-10 overflow-hidden">
+                    {/* Window A (Source/User Language — Bottom on Mobile, Left on PC/Tablet) */}
+                    <LanguageWindowPane
+                        flag={getLanguageFlag(sourceLang)}
+                        langName={getLanguageName(sourceLang)}
+                        roleTitle={isBidirectional ? '我方視窗' : '來源語言'}
+                        langCode={sourceLang}
+                        items={paneAItems}
+                        partialItem={partialPaneA}
+                        fontSizeClass={fontSizeClass}
+                        scrollRef={paneARef}
+                        onSpeak={(txt, code) => { window.speechSynthesis?.cancel(); void speakText(txt, code); }}
+                        onCopy={copyToClipboard}
+                        accentTone="blue"
+                        containerClassName="order-2 md:order-1"
+                    />
+
+                    {/* Window B (Target/Opponent Language — Top on Mobile with 180° Face-to-Face Flip, Right on PC/Tablet) */}
+                    <LanguageWindowPane
+                        flag={getLanguageFlag(targetLang)}
+                        langName={getLanguageName(targetLang)}
+                        roleTitle={isBidirectional ? '對方視窗' : '目標語言'}
+                        langCode={targetLang}
+                        items={paneBItems}
+                        partialItem={partialPaneB}
+                        fontSizeClass={fontSizeClass}
+                        scrollRef={paneBRef}
+                        onSpeak={(txt, code) => { window.speechSynthesis?.cancel(); void speakText(txt, code); }}
+                        onCopy={copyToClipboard}
+                        accentTone="emerald"
+                        isFlipped={isOpponentFlipped}
+                        onToggleFlip={() => setIsOpponentFlipped((v) => !v)}
+                        containerClassName="order-1 md:order-2"
+                    />
+                </div>
+            ) : (
             <div ref={historyContainerRef} className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3 custom-scrollbar z-10">
                 {history.length === 0 && !partialInput && !partialOutput ? (
                     <div className="flex flex-col items-center justify-center h-full text-zinc-600 dark:text-zinc-300 gap-4">
@@ -892,7 +1304,7 @@ const TranslatorView: React.FC = () => {
                                             </button>
                                         </div>
                                     </div>
-                                    <p className="text-content text-sm leading-relaxed">{entry.source}</p>
+                                    <p className={`text-content ${fontSizeClass}`}>{entry.source}</p>
                                 </div>
                                 {/* Translated */}
                                 <div className="px-4 py-3 bg-emerald-500/10 dark:bg-emerald-500/5">
@@ -907,7 +1319,7 @@ const TranslatorView: React.FC = () => {
                                             </button>
                                         </div>
                                     </div>
-                                    <p className="text-emerald-950 dark:text-emerald-100 text-sm leading-relaxed font-medium">{entry.translated}</p>
+                                    <p className={`text-emerald-950 dark:text-emerald-100 font-medium ${fontSizeClass}`}>{entry.translated}</p>
                                 </div>
                             </div>
                         ))}
@@ -923,7 +1335,7 @@ const TranslatorView: React.FC = () => {
                                                 {isBidirectional ? `${getLanguageName(sourceLang)} / ${getLanguageName(targetLang)} (自動辨識中...)` : `${getLanguageName(sourceLang)} (辨識中...)`}
                                             </span>
                                         </div>
-                                        <p className="text-content text-sm leading-relaxed italic">{partialInput}</p>
+                                        <p className={`text-content italic ${fontSizeClass}`}>{partialInput}</p>
                                     </div>
                                 )}
                                 {partialOutput && (
@@ -938,7 +1350,7 @@ const TranslatorView: React.FC = () => {
                                                 {isBidirectional ? `${getLanguageName(sourceLang)} ⇄ ${getLanguageName(targetLang)} (雙向翻譯中...)` : `${getLanguageName(targetLang)} (翻譯中...)`}
                                             </span>
                                         </div>
-                                        <p className="text-emerald-950 dark:text-emerald-100 text-sm leading-relaxed font-medium italic">{partialOutput}</p>
+                                        <p className={`text-emerald-950 dark:text-emerald-100 font-medium italic ${fontSizeClass}`}>{partialOutput}</p>
                                     </div>
                                 )}
                             </div>
@@ -946,6 +1358,7 @@ const TranslatorView: React.FC = () => {
                     </>
                 )}
             </div>
+            )}
 
             {/* Error */}
             {error && (
