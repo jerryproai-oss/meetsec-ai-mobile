@@ -377,7 +377,7 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       role: 'user',
       text: text,
       timestamp: Date.now(),
-      speaker: 'You (Text)'
+      speaker: '使用者（文字）'
     }]);
 
     await serviceRef.current?.sendTextMessage(text);

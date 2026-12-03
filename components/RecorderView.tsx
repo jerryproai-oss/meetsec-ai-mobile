@@ -37,6 +37,9 @@ const RecorderTab: React.FC = () => {
 
     // Fetch Devices
     useEffect(() => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+            return;
+        }
         const getDevices = async () => {
             try {
                 const devices = await navigator.mediaDevices.enumerateDevices();
@@ -51,8 +54,10 @@ const RecorderTab: React.FC = () => {
             }
         };
         getDevices();
-        navigator.mediaDevices.addEventListener('devicechange', getDevices);
-        return () => navigator.mediaDevices.removeEventListener('devicechange', getDevices);
+        if (navigator.mediaDevices.addEventListener) {
+            navigator.mediaDevices.addEventListener('devicechange', getDevices);
+            return () => navigator.mediaDevices.removeEventListener('devicechange', getDevices);
+        }
     }, []);
 
     useEffect(() => {

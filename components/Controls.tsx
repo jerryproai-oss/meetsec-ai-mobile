@@ -81,12 +81,20 @@ const Controls: React.FC = () => {
         downloadTranscriptAsText(messages, title);
     };
 
-    const handleDownloadAudio = () => {
+    const handleDownloadAudio = async () => {
         if (!fullAudioUrl) return;
         const title = meetingTitle.trim() || `Meeting_${new Date().toISOString().slice(0, 10)}`;
+        let ext = 'webm';
+        try {
+            const res = await fetch(fullAudioUrl);
+            const blob = await res.blob();
+            if (blob.type.toLowerCase().includes('mp4')) ext = 'm4a';
+        } catch {
+            // Default to webm
+        }
         const a = document.createElement('a');
         a.href = fullAudioUrl;
-        a.download = `${title}.webm`;
+        a.download = `${title}.${ext}`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
