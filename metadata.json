@@ -1,6 +1,6 @@
 {
-  "name": "小家人 AI",
-  "description": "小家人 AI — 整合即時會議轉錄、獨立錄音、面對面雙語翻譯、長期記憶陪聊與煮食看火守護的智慧生活與職場夥伴。",
+  "name": "Cole的小家人",
+  "description": "Cole的小家人 — 整合即時會議轉錄、獨立錄音、面對面雙語翻譯、長期記憶陪聊與煮食看火守護的智慧生活與職場夥伴。",
   "requestFramePermissions": [
     "microphone"
   ]

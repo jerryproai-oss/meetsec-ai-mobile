@@ -1,6 +1,6 @@
 <div align="center">
 
-# 小家人 AI — 智慧秘書與居家守護夥伴
+# Cole的小家人 — 智慧秘書與居家守護夥伴
 
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)

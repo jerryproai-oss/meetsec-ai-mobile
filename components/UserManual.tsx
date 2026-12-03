@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { marked } from 'marked';
 import USER_MANUAL_MD from '../USER_MANUAL.md?raw';
 
-const STORAGE_KEY = 'meetsec_user_manual_content_v2_5';
+const STORAGE_KEY = 'meetsec_user_manual_content_v2_6';
 
 interface UserManualProps {
     isOpen: boolean;

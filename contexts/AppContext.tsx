@@ -82,7 +82,7 @@ export const THEME_PRESETS: Record<ThemePreset, { name: string, colors: AppSetti
 };
 
 const defaultSettings: AppSettings = {
-  appName: '小家人 AI',
+  appName: 'Cole的小家人',
   userName: 'User',
   provider: 'gemini',
   apiKeys: { gemini: '', openrouter: '' },
@@ -146,7 +146,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       // Backwards compatibility
       if (!merged.customColors.text) merged.customColors.text = '#e4e4e7';
       if (!merged.customColors.icon) merged.customColors.icon = '#71717a';
-      if (!merged.appName || merged.appName === 'MeetSec-AI') merged.appName = '小家人 AI';
+      if (!merged.appName || merged.appName === 'MeetSec-AI' || merged.appName === '小家人 AI') merged.appName = 'Cole的小家人';
       if (!merged.sidebarWidth) merged.sidebarWidth = 320;
       if (!merged.assistantWidth) merged.assistantWidth = 384;
       if (merged.autoDimDelay === undefined) merged.autoDimDelay = 10;

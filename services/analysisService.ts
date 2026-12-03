@@ -359,7 +359,7 @@ export const testOpenRouterConnection = async (apiKey: string, model: string): P
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${apiKey}`,
                 "HTTP-Referer": "https://github.com/jerryproai-oss/meetsec-ai-mobile",
-                "X-Title": "XiaoJiaRen AI Connect Test"
+                "X-Title": "Cole XiaoJiaRen Connect Test"
             },
             body: JSON.stringify({
                 model: model,
