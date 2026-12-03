@@ -6,7 +6,7 @@ import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } f
 import { ConnectionState } from '../types';
 import { downloadAsWord, downloadAsPDF } from '../utils/downloadUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
-import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
+import { acquireMicLeaseReady, useMicLease } from '../utils/micCoordinator';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
 import VoicePickerGrid from './VoicePickerGrid';
 import { loadTranslatorVoice, saveTranslatorVoice } from '../utils/voices';
@@ -586,8 +586,8 @@ const TranslatorView: React.FC = () => {
                 await audioContextRef.current.resume();
             }
 
+            await acquireMicLeaseReady('translator-live');
             try {
-                acquireMicLease('translator-live');
                 mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,

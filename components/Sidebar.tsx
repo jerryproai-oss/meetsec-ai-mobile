@@ -153,7 +153,8 @@ const Sidebar: React.FC = () => {
                 return;
             }
             try {
-                await navigator.mediaDevices.getUserMedia({ audio: true });
+                const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                tempStream.getTracks().forEach((track) => track.stop());
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 const inputs = devices.filter(d => d.kind === 'audioinput');
                 setAudioInputs(inputs);

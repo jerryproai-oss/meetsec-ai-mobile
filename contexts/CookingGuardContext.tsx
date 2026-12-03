@@ -6,7 +6,7 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { base64ToBytes, decodeAudioData } from '../utils/audioUtils';
 import { loadFamilyMemory } from '../utils/familyMemory';
 import { getLiveModelCandidates, parseApiKeys } from '../utils/liveHelpers';
-import { getActiveMicOwners, subscribeMicLeases } from '../utils/micCoordinator';
+import { getActiveMicOwners, setBackgroundMicHold, subscribeMicLeases } from '../utils/micCoordinator';
 import { getCachedVoicePcm, setCachedVoicePcm } from '../utils/voiceAudioCache';
 import { findVoiceOption, loadXiaoJiaRenVoiceConfig, XIAOJIAREN_PERSONAS } from '../utils/voices';
 import { playThsrDepartureChime } from '../utils/thsrChime';
@@ -557,6 +557,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     const stopVoiceDismissListener = useCallback(() => {
         shouldKeepListeningRef.current = false;
+        setBackgroundMicHold(false);
         if (recognitionRestartTimerRef.current !== null) {
             window.clearTimeout(recognitionRestartTimerRef.current);
             recognitionRestartTimerRef.current = null;
@@ -606,6 +607,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
                 rec.onstart = () => {
                     if (shouldKeepListeningRef.current && !isExternalMicBusyRef.current) {
+                        setBackgroundMicHold(true);
                         setVoiceListenStatusText('🎙️ 語音解除待命中：可隨時說「我關火了」或「解除警報」');
                     }
                 };
@@ -640,6 +642,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     if (recognitionRef.current === rec) {
                         recognitionRef.current = null;
                     }
+                    setBackgroundMicHold(false);
                     if (shouldKeepListeningRef.current && !isExternalMicBusyRef.current) {
                         recognitionRestartTimerRef.current = window.setTimeout(() => {
                             recognitionRestartTimerRef.current = null;
@@ -649,9 +652,11 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 };
 
                 recognitionRef.current = rec;
+                setBackgroundMicHold(true);
                 rec.start();
             } catch {
                 shouldKeepListeningRef.current = false;
+                setBackgroundMicHold(false);
                 setVoiceListenStatusText('🎙️ 目前環境無法啟用語音辨識，請改用按鈕解除');
             }
         };

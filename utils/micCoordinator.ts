@@ -4,10 +4,15 @@ type Listener = (owners: string[]) => void;
 
 const activeOwners = new Set<string>();
 const listeners = new Set<Listener>();
+let backgroundMicHold = false;
 
 const notify = () => {
     const snapshot = Array.from(activeOwners);
     listeners.forEach((fn) => fn(snapshot));
+};
+
+export const setBackgroundMicHold = (active: boolean): void => {
+    backgroundMicHold = active;
 };
 
 export const acquireMicLease = (owner: string): (() => void) => {
@@ -16,6 +21,19 @@ export const acquireMicLease = (owner: string): (() => void) => {
         notify();
     }
     return () => releaseMicLease(owner);
+};
+
+/**
+ * Acquires the mic lease and, if a background voice recognizer (such as Cooking Guard)
+ * was actively holding the OS microphone, waits briefly for SpeechRecognition.abort()
+ * to finish releasing the hardware audio device before getUserMedia() runs.
+ */
+export const acquireMicLeaseReady = async (owner: string, settleMs = 240): Promise<void> => {
+    const hadBackgroundHold = backgroundMicHold;
+    acquireMicLease(owner);
+    if (hadBackgroundHold) {
+        await new Promise((resolve) => setTimeout(resolve, settleMs));
+    }
 };
 
 export const releaseMicLease = (owner: string): void => {

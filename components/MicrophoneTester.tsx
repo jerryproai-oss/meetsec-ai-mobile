@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { acquireMicLeaseReady, releaseMicLease, useMicLease } from '../utils/micCoordinator';
 
 const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const [permissionState, setPermissionState] = useState<PermissionState | 'unknown' | 'prompt'>('unknown');
@@ -10,6 +11,7 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
     // Playback test
     const [isRecording, setIsRecording] = useState(false);
+    useMicLease('mic-tester', isTesting || isRecording);
     const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const chunksRef = useRef<Blob[]>([]);
@@ -59,6 +61,7 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         setIsTesting(true);
 
         try {
+            await acquireMicLeaseReady('mic-tester');
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     deviceId: selectedDeviceId ? { exact: selectedDeviceId } : undefined,
@@ -92,6 +95,7 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         } catch (err: any) {
             console.error("Mic test failed", err);
+            releaseMicLease('mic-tester');
             setError(err.message || "Failed to access microphone");
             setPermissionState('denied');
             setIsTesting(false);
@@ -99,6 +103,7 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     };
 
     const stopTest = () => {
+        releaseMicLease('mic-tester');
         if (streamRef.current) {
             streamRef.current.getTracks().forEach(t => t.stop());
             streamRef.current = null;

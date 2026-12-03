@@ -22,7 +22,7 @@ import {
 } from '../utils/familyMemory';
 import { ConnectionState, KnowledgeProfile } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
-import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
+import { acquireMicLeaseReady, useMicLease } from '../utils/micCoordinator';
 import VoicePickerGrid from './VoicePickerGrid';
 import {
     XIAOJIAREN_PERSONAS,
@@ -487,8 +487,8 @@ const ChatView: React.FC = () => {
                 await audioContextRef.current.resume();
             }
 
+            await acquireMicLeaseReady('chat-live');
             try {
-                acquireMicLease('chat-live');
                 mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,

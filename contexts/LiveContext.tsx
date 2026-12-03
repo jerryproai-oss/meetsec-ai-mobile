@@ -5,7 +5,7 @@ import { transcribeAudioFile, buildTranscriptionContextHint } from '../services/
 import { useApp } from './AppContext';
 import { LiveContext } from './LiveContextCore';
 import { useWakeLock } from '../hooks/useWakeLock';
-import { acquireMicLease, useMicLease } from '../utils/micCoordinator';
+import { acquireMicLeaseReady, useMicLease } from '../utils/micCoordinator';
 
 export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { settings, saveMeeting, profiles } = useApp();
@@ -177,7 +177,7 @@ export const LiveProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
     }
 
-    acquireMicLease('meeting-live');
+    await acquireMicLeaseReady('meeting-live');
     await serviceRef.current?.connect({
       apiKey: settings.apiKeys.gemini,
       appName: settings.appName,
