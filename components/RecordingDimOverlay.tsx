@@ -5,16 +5,20 @@ interface RecordingDimOverlayProps {
     isActive: boolean;
     /** Seconds of inactivity before dimming (0 disables auto-dim) */
     delaySeconds: number;
-    /** Elapsed duration formatted string (e.g. 00:01:24) */
+    /** Elapsed or remaining duration formatted string (e.g. 00:01:24) */
     durationText: string;
     /** Visible status label in dimmed state */
     statusLabel: string;
+    /** Optional secondary status text in dimmed state */
+    subtitle?: string;
+    /** Allow auto-dim timer on desktop viewports as well (default false, mobile/touch only) */
+    autoDimOnDesktop?: boolean;
     /** Increment this counter to trigger immediate dim manually */
     manualDimSignal?: number;
 }
 
 /**
- * Low-power OLED screen-dimming overlay for mobile/tablet recordings.
+ * Low-power OLED screen-dimming overlay for mobile/tablet recordings and standalone guard timers.
  * Keeps browser foreground & Wake Lock active while reducing pixel luminance
  * to near-black yet readable minimum.
  */
@@ -23,6 +27,8 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
     delaySeconds,
     durationText,
     statusLabel,
+    subtitle = '🌙 省電低亮度顯示中（持續收音不鎖屏）',
+    autoDimOnDesktop = false,
     manualDimSignal = 0,
 }) => {
     const [isDimmed, setIsDimmed] = useState(false);
@@ -59,7 +65,7 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
             window.innerWidth < 1024 ||
             window.matchMedia?.('(pointer: coarse)')?.matches === true;
 
-        if (isDimmed || delaySeconds <= 0 || !isMobileOrTouch) {
+        if (isDimmed || delaySeconds <= 0 || (!isMobileOrTouch && !autoDimOnDesktop)) {
             clearTimer();
             return;
         }
@@ -87,7 +93,7 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
             window.removeEventListener('keydown', handleUserActivity);
             window.removeEventListener('input', handleUserActivity);
         };
-    }, [isActive, isDimmed, delaySeconds]);
+    }, [isActive, isDimmed, delaySeconds, autoDimOnDesktop]);
 
     if (!isActive || !isDimmed) return null;
 
@@ -123,7 +129,7 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
                 </div>
 
                 <div className="pt-4 space-y-1">
-                    <p className="text-xs text-zinc-500">🌙 省電低亮度顯示中（持續收音不鎖屏）</p>
+                    <p className="text-xs text-zinc-500">{subtitle}</p>
                     <p className="text-xs text-zinc-600">輕觸螢幕任一處即可恢復顯示</p>
                 </div>
             </div>

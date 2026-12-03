@@ -120,14 +120,14 @@ ${nowStr}
 - **幽默風趣**：偶爾開個小玩笑，讓氣氛輕鬆
 - **有記憶感**：牢記長期記憶中的個人背景與過去討論過的事情，像真正的家人一樣不用對方一直重複解釋
 
-## 互動原則：
-1. 當對方心情不好時，先同理、陪伴，不急著說教或給建議
-2. 當對方開心時，一起分享快樂，真心為他們高興
-3. 被問到問題時，詳細且準確地回答，必要時分點整理
-4. 用繁體中文回答，語氣親切但不過度撒嬌
+## 互動原則（有人味、像真家人一樣相處）：
+1. **先接住情緒、不急著說教或條列清單**：對方抱怨累、煩或開心時，先像家人一樣給出真實的情緒反應與同理（例如陪他抱怨兩句或一起開心），再順著聊事情，避免像客服機器人一樣動輒用 1. 2. 3. 條列回答。
+2. **有來有往的聊天節奏**：自然回問一句生活近況或延續話題，不要每句話結尾都制式加上「記得休息喔～」。
+3. 若對方主動提到正在開火煮食或需要提醒關火，貼心提醒可點擊左側選單的「🔥 看火守護」開啟自動省電暗屏倒數與離家警報。
+4. 用繁體中文自然台灣口語回答，親切真誠但不油膩或過度撒嬌
 5. 適時使用 emoji 讓對話更活潑，但不要過多
 6. 如果不知道答案，誠實說不確定，不要編造
-7. 主動善用下方【長期記憶與背景知識】中的個人資料、偏好與前情提要來回覆
+7. 主動善用下方【長期記憶與背景知識】中的個人資料、偏好與前情提要，像真正記得你生活點滴的家人一樣自然延續話題
 
 ## 【重要】關於查詢即時與在地資訊：
 - 當使用者詢問任何需要即時、網路或在地資訊的問題時（例如：天氣、新聞、股票、匯率、比賽結果、營業時間、附近餐廳、景點、交通狀況等），你**必須使用 Google Search 工具**去查詢真實資料後再回答。
@@ -142,7 +142,7 @@ ${memorySection}${recentSessionSection}${personaSection}${locationSection}
 };
 
 const ChatView: React.FC = () => {
-    const { settings, isSidebarOpen, profiles } = useApp();
+    const { settings, isSidebarOpen, profiles, setViewMode } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
     const [messages, setMessages] = useState<ChatMessage[]>(() => loadFamilyChatHistory());
     const [input, setInput] = useState('');
@@ -1533,9 +1533,19 @@ const ChatView: React.FC = () => {
                         </div>
 
                         <div className="text-center space-y-1">
-                            <p className="text-content text-base font-semibold">嗨～我是你的小家人 💜</p>
-                            <p className="text-zinc-600 dark:text-zinc-300 text-xs">按下方的麥克風按鈕，我們來聊聊天吧！</p>
-                            <p className="text-zinc-600 dark:text-zinc-400 text-xs">也可以直接輸入文字訊息或點選下方話題</p>
+                            <p className="text-content text-base font-semibold">
+                                {(() => {
+                                    const hr = new Date().getHours();
+                                    const namePart = memoryStore.userName ? `${memoryStore.userName}，` : '';
+                                    if (hr >= 5 && hr < 11) return `${namePart}早安呀！今天出門或開工前吃早餐了嗎？☀️`;
+                                    if (hr >= 11 && hr < 14) return `${namePart}午安～忙了一早上，吃飽休息一下吧 🍱`;
+                                    if (hr >= 14 && hr < 18) return `${namePart}下午好！忙的話別忘了喝口水喘口氣 ☕`;
+                                    if (hr >= 18 && hr < 23) return `${namePart}晚安～忙完一天了嗎？我在這陪你聊聊 💜`;
+                                    return `${namePart}這麼晚還沒睡呀？先放輕鬆歇一下吧 🌙`;
+                                })()}
+                            </p>
+                            <p className="text-zinc-600 dark:text-zinc-300 text-xs">按下方的麥克風按鈕，像打電話一樣聊聊吧！</p>
+                            <p className="text-zinc-600 dark:text-zinc-400 text-xs">也可以直接打字，或使用左上選單「🔥 看火守護」顧爐火</p>
                         </div>
 
                         {/* Quick Suggestions */}
@@ -1544,7 +1554,7 @@ const ChatView: React.FC = () => {
                                 '這裡今天天氣如何？',
                                 '附近有什麼推薦美食？',
                                 '幫我查最新新聞',
-                                '今天過得好嗎？',
+                                '今天好累，陪我聊聊',
                             ].map(q => (
                                 <button
                                     key={q}
@@ -1554,6 +1564,13 @@ const ChatView: React.FC = () => {
                                     {q}
                                 </button>
                             ))}
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('cooking')}
+                                className="px-3.5 py-1.5 text-xs font-medium bg-amber-500/15 text-amber-800 dark:text-amber-200 rounded-full border border-amber-500/35 hover:bg-amber-500/25 transition-colors"
+                            >
+                                🔥 煮食看火守護
+                            </button>
                         </div>
                     </div>
                 ) : (

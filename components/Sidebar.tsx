@@ -248,7 +248,7 @@ const Sidebar: React.FC = () => {
         });
     };
 
-    const handleSelectMode = (mode: 'meeting' | 'recording' | 'translator' | 'chat') => {
+    const handleSelectMode = (mode: 'meeting' | 'recording' | 'translator' | 'chat' | 'cooking') => {
         setViewMode(mode);
         if (typeof window !== 'undefined' && window.innerWidth < 1024) {
             setSidebarOpen(false);
@@ -400,6 +400,21 @@ const Sidebar: React.FC = () => {
                                         <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">你的 AI 夥伴，隨時陪你聊</span>
                                     </div>
                                     {viewMode === 'chat' && <div className="ml-auto w-2 h-2 rounded-full bg-purple-500 shadow-md shrink-0"></div>}
+                                </button>
+
+                                <button
+                                    onClick={() => handleSelectMode('cooking')}
+                                    className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border ${viewMode === 'cooking' ? 'bg-amber-600/15 border-amber-500/50 relative overflow-hidden' : 'bg-zinc-100/75 dark:bg-white/5 border-zinc-200 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-white/10'}`}
+                                >
+                                    {viewMode === 'cooking' && <div className="absolute inset-0 bg-gradient-to-r from-amber-600/10 to-transparent pointer-events-none" />}
+                                    <div className={`p-3 rounded-xl shrink-0 ${viewMode === 'cooking' ? 'bg-gradient-to-br from-amber-500 to-red-500 text-white shadow-lg shadow-amber-500/30' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 group-hover:text-content'}`}>
+                                        <span className="text-xl block w-6 h-6 flex items-center justify-center">🔥</span>
+                                    </div>
+                                    <div className="flex flex-col items-start gap-1 min-w-0">
+                                        <span className="text-base font-bold text-content">看火守護</span>
+                                        <span className="text-xs text-zinc-600 dark:text-zinc-400 text-left leading-snug">煮食定時・省電暗屏・離家警報</span>
+                                    </div>
+                                    {viewMode === 'cooking' && <div className="ml-auto w-2 h-2 rounded-full bg-amber-500 shadow-md shrink-0"></div>}
                                 </button>
 
                                 <div className="pt-2 px-1">

@@ -1,0 +1,717 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useApp } from '../contexts/AppContext';
+import { useWakeLock } from '../hooks/useWakeLock';
+import RecordingDimOverlay from './RecordingDimOverlay';
+
+const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
+const MOVEMENT_THRESHOLD_METERS = 150;
+const MAX_ACCEPTABLE_ACCURACY_METERS = 85;
+
+type CookTaskPreset = {
+    id: string;
+    label: string;
+    icon: string;
+    defaultMinutes: number;
+    loopCheckInMinutes?: number;
+};
+
+const COOK_TASK_PRESETS: CookTaskPreset[] = [
+    { id: 'soup', label: '煮湯 / 熱菜', icon: '🍲', defaultMinutes: 10 },
+    { id: 'stew', label: '燉煮 / 滷味', icon: '🥘', defaultMinutes: 15, loopCheckInMinutes: 10 },
+    { id: 'boil', label: '燒開水', icon: '🫖', defaultMinutes: 5 },
+    { id: 'fry', label: '煎煮 / 炒菜', icon: '🍳', defaultMinutes: 8 },
+];
+
+const loadDefaultMinutes = (): number => {
+    try {
+        const raw = localStorage.getItem(COOKING_DEFAULT_MINS_KEY);
+        const parsed = raw ? Number(raw) : NaN;
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 180) {
+            return Math.round(parsed);
+        }
+    } catch {
+        // Ignore storage error
+    }
+    return 10;
+};
+
+/**
+ * Computes Haversine distance in meters between two WGS84 coordinates.
+ */
+const getDistanceMeters = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371000;
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+};
+
+const formatCountdown = (totalSeconds: number): string => {
+    const safe = Math.max(0, Math.floor(totalSeconds));
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
+    return h > 0
+        ? `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+        : `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+};
+
+type AlarmReason = 'timeout' | 'moved' | null;
+
+const CookingGuardView: React.FC = () => {
+    const { settings, updateSettings } = useApp();
+    const { requestWakeLock, releaseWakeLock } = useWakeLock();
+
+    const [selectedTaskId, setSelectedTaskId] = useState<string>('soup');
+    const [targetMinutes, setTargetMinutes] = useState<number>(() => loadDefaultMinutes());
+    const [enableMovementGuard, setEnableMovementGuard] = useState<boolean>(true);
+    const [enableMidwayCheckIn, setEnableMidwayCheckIn] = useState<boolean>(false);
+
+    // Active guard state
+    const [isRunning, setIsRunning] = useState(false);
+    const [remainingSeconds, setRemainingSeconds] = useState(0);
+    const [elapsedSeconds, setElapsedSeconds] = useState(0);
+    const [manualDimSignal, setManualDimSignal] = useState(0);
+    const [alarmReason, setAlarmReason] = useState<AlarmReason>(null);
+    const [movedDistanceMeters, setMovedDistanceMeters] = useState<number | null>(null);
+    const [gpsStatusText, setGpsStatusText] = useState<string>('');
+    const [completionMessage, setCompletionMessage] = useState<string | null>(null);
+
+    // Timing & hardware refs
+    const startedAtRef = useRef<number>(0);
+    const endAtRef = useRef<number>(0);
+    const lastMidwayAtRef = useRef<number>(0);
+    const timerIntervalRef = useRef<number | null>(null);
+    const alarmLoopRef = useRef<number | null>(null);
+    const geoWatchIdRef = useRef<number | null>(null);
+    const homeCoordsRef = useRef<{ lat: number; lon: number; accuracy: number } | null>(null);
+
+    // AudioContext keep-alive + siren generator (unlocked synchronously on user Start tap for iOS Safari)
+    const audioCtxRef = useRef<AudioContext | null>(null);
+    const silentGainRef = useRef<GainNode | null>(null);
+    const silentOscRef = useRef<OscillatorNode | null>(null);
+
+    const activeTask = COOK_TASK_PRESETS.find((t) => t.id === selectedTaskId) || COOK_TASK_PRESETS[0];
+
+    const savePreferredMinutes = (mins: number) => {
+        const clamped = Math.max(1, Math.min(180, Math.round(mins)));
+        setTargetMinutes(clamped);
+        try {
+            localStorage.setItem(COOKING_DEFAULT_MINS_KEY, String(clamped));
+        } catch {
+            // Ignore
+        }
+    };
+
+    const speakAlert = useCallback((text: string) => {
+        try {
+            if (typeof window === 'undefined' || !window.speechSynthesis) return;
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'zh-TW';
+            utter.rate = 0.96;
+            utter.pitch = 1.05;
+            window.speechSynthesis.speak(utter);
+        } catch {
+            // Ignore speech synthesis errors
+        }
+    }, []);
+
+    const playSirenBurst = useCallback(() => {
+        try {
+            const ctx = audioCtxRef.current || new (window.AudioContext || (window as any).webkitAudioContext)();
+            audioCtxRef.current = ctx;
+            if (ctx.state === 'suspended') {
+                void ctx.resume();
+            }
+
+            const now = ctx.currentTime;
+            // Distinct 3-pulse alert pattern (880Hz -> 1175Hz -> 880Hz)
+            [0, 0.24, 0.48].forEach((offset, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(idx % 2 === 0 ? 880 : 1175, now + offset);
+                gain.gain.setValueAtTime(0.001, now + offset);
+                gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.03);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + offset);
+                osc.stop(now + offset + 0.21);
+            });
+
+            if (typeof navigator !== 'undefined' && navigator.vibrate) {
+                navigator.vibrate([350, 120, 350, 120, 500]);
+            }
+        } catch {
+            // Fallback silently if audio hardware blocked
+        }
+    }, []);
+
+    const stopAlarmLoop = useCallback(() => {
+        if (alarmLoopRef.current !== null) {
+            window.clearInterval(alarmLoopRef.current);
+            alarmLoopRef.current = null;
+        }
+        try {
+            window.speechSynthesis?.cancel();
+        } catch {
+            // Ignore
+        }
+    }, []);
+
+    const triggerEmergencyAlarm = useCallback((reason: 'timeout' | 'moved', distanceM?: number) => {
+        setAlarmReason((prev) => (prev === 'moved' ? prev : reason));
+        if (typeof distanceM === 'number') {
+            setMovedDistanceMeters(Math.round(distanceM));
+        }
+
+        stopAlarmLoop();
+
+        const voiceText =
+            reason === 'moved'
+                ? `緊急提醒！偵測到手機移動約 ${Math.round(distanceM || MOVEMENT_THRESHOLD_METERS)} 公尺，廚房的瓦斯爐還沒確認關閉，請立刻檢查或折返！`
+                : `提醒您！廚房${activeTask.label}已經到達預設時間，請立刻確認關閉瓦斯爐！`;
+
+        playSirenBurst();
+        speakAlert(voiceText);
+
+        alarmLoopRef.current = window.setInterval(() => {
+            playSirenBurst();
+            speakAlert(voiceText);
+        }, 8000);
+    }, [activeTask.label, playSirenBurst, speakAlert, stopAlarmLoop]);
+
+    const teardownHardware = useCallback(() => {
+        if (timerIntervalRef.current !== null) {
+            window.clearInterval(timerIntervalRef.current);
+            timerIntervalRef.current = null;
+        }
+        stopAlarmLoop();
+
+        if (geoWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+            navigator.geolocation.clearWatch(geoWatchIdRef.current);
+            geoWatchIdRef.current = null;
+        }
+        homeCoordsRef.current = null;
+
+        try {
+            silentOscRef.current?.stop();
+            silentOscRef.current?.disconnect();
+            silentGainRef.current?.disconnect();
+        } catch {
+            // Ignore
+        }
+        silentOscRef.current = null;
+        silentGainRef.current = null;
+
+        if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+            void audioCtxRef.current.close().catch(() => {});
+            audioCtxRef.current = null;
+        }
+        releaseWakeLock();
+    }, [releaseWakeLock, stopAlarmLoop]);
+
+    useEffect(() => {
+        return () => {
+            teardownHardware();
+        };
+    }, [teardownHardware]);
+
+    const startMovementWatch = useCallback(() => {
+        if (!enableMovementGuard || typeof navigator === 'undefined' || !navigator.geolocation) {
+            setGpsStatusText(enableMovementGuard ? '此裝置不支援 GPS，僅使用計時提醒' : '已關閉離家移動偵測');
+            return;
+        }
+
+        setGpsStatusText('正在定位廚房基準座標（需高精 GPS）...');
+
+        const handlePosition = (pos: GeolocationPosition) => {
+            const { latitude, longitude, accuracy } = pos.coords;
+            if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+
+            if (!homeCoordsRef.current) {
+                if (accuracy <= MAX_ACCEPTABLE_ACCURACY_METERS) {
+                    homeCoordsRef.current = { lat: latitude, lon: longitude, accuracy };
+                    setGpsStatusText(`已鎖定位置基準（誤差 ±${Math.round(accuracy)}m · 移動 ≥ ${MOVEMENT_THRESHOLD_METERS}m 急響）`);
+                } else {
+                    setGpsStatusText(`目前定位精度較粗（±${Math.round(accuracy)}m），持續偵測高精 GPS 中；計時守護運作中`);
+                }
+                return;
+            }
+
+            // Evaluate movement only when new fix itself is reasonably accurate to prevent indoor drift false alarms
+            if (accuracy > 140) return;
+
+            const dist = getDistanceMeters(homeCoordsRef.current.lat, homeCoordsRef.current.lon, latitude, longitude);
+            const safeThreshold = Math.max(MOVEMENT_THRESHOLD_METERS, (accuracy + homeCoordsRef.current.accuracy) * 0.85);
+            if (dist >= safeThreshold) {
+                triggerEmergencyAlarm('moved', dist);
+            }
+        };
+
+        geoWatchIdRef.current = navigator.geolocation.watchPosition(
+            handlePosition,
+            () => {
+                setGpsStatusText('無法取得高精 GPS（如桌機或室內遮蔽），維持計時守護運作中');
+            },
+            {
+                enableHighAccuracy: true,
+                maximumAge: 5000,
+                timeout: 12000,
+            }
+        );
+    }, [enableMovementGuard, triggerEmergencyAlarm]);
+
+    const handleStartGuard = () => {
+        teardownHardware();
+        setCompletionMessage(null);
+        setAlarmReason(null);
+        setMovedDistanceMeters(null);
+
+        // Unlock Web Audio synchronously inside user gesture & maintain silent keep-alive
+        try {
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            const ctx = new AudioCtx();
+            audioCtxRef.current = ctx;
+            if (ctx.state === 'suspended') {
+                void ctx.resume();
+            }
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            gain.gain.value = 0.0001;
+            osc.frequency.value = 440;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            silentOscRef.current = osc;
+            silentGainRef.current = gain;
+        } catch {
+            // Audio fallback handled in playSirenBurst
+        }
+
+        requestWakeLock();
+
+        const now = Date.now();
+        const totalMs = targetMinutes * 60 * 1000;
+        startedAtRef.current = now;
+        endAtRef.current = now + totalMs;
+        lastMidwayAtRef.current = now;
+
+        setIsRunning(true);
+        setRemainingSeconds(targetMinutes * 60);
+        setElapsedSeconds(0);
+
+        startMovementWatch();
+
+        const intervalSecs = activeTask.loopCheckInMinutes || 10;
+
+        timerIntervalRef.current = window.setInterval(() => {
+            const cur = Date.now();
+            const remSec = Math.ceil((endAtRef.current - cur) / 1000);
+            const elSec = Math.floor((cur - startedAtRef.current) / 1000);
+            setElapsedSeconds(elSec);
+
+            if (remSec <= 0) {
+                setRemainingSeconds(0);
+                if (timerIntervalRef.current !== null) {
+                    window.clearInterval(timerIntervalRef.current);
+                    timerIntervalRef.current = null;
+                }
+                triggerEmergencyAlarm('timeout');
+                return;
+            }
+
+            setRemainingSeconds(remSec);
+
+            if (enableMidwayCheckIn && cur - lastMidwayAtRef.current >= intervalSecs * 60 * 1000) {
+                lastMidwayAtRef.current = cur;
+                speakAlert(`小家人溫馨提醒，目前${activeTask.label}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得偶爾看一眼火候喔。`);
+            }
+        }, 1000);
+    };
+
+    // Immediate catch-up check if mobile tab resumes from sleep/switch
+    useEffect(() => {
+        if (!isRunning) return;
+        const onVisibility = () => {
+            if (document.visibilityState !== 'visible') return;
+            const cur = Date.now();
+            const remSec = Math.ceil((endAtRef.current - cur) / 1000);
+            setElapsedSeconds(Math.floor((cur - startedAtRef.current) / 1000));
+            if (remSec <= 0) {
+                setRemainingSeconds(0);
+                triggerEmergencyAlarm('timeout');
+            } else {
+                setRemainingSeconds(remSec);
+            }
+            if (enableMovementGuard && homeCoordsRef.current && navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        if (!homeCoordsRef.current || pos.coords.accuracy > 140) return;
+                        const dist = getDistanceMeters(
+                            homeCoordsRef.current.lat,
+                            homeCoordsRef.current.lon,
+                            pos.coords.latitude,
+                            pos.coords.longitude
+                        );
+                        if (dist >= Math.max(MOVEMENT_THRESHOLD_METERS, (pos.coords.accuracy + homeCoordsRef.current.accuracy) * 0.85)) {
+                            triggerEmergencyAlarm('moved', dist);
+                        }
+                    },
+                    () => {},
+                    { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
+                );
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => document.removeEventListener('visibilitychange', onVisibility);
+    }, [enableMovementGuard, isRunning, triggerEmergencyAlarm]);
+
+    const handleConfirmStoveOff = () => {
+        teardownHardware();
+        setIsRunning(false);
+        setAlarmReason(null);
+        setMovedDistanceMeters(null);
+        setRemainingSeconds(0);
+        setGpsStatusText('');
+        setCompletionMessage('✅ 已確認關閉瓦斯爐，小家人安心了～端鍋時記得小心燙喔！');
+    };
+
+    const handleExtendMinutes = (extraMinutes: number) => {
+        stopAlarmLoop();
+        const wasTimedOut = alarmReason === 'timeout' || remainingSeconds <= 0;
+        setAlarmReason(null);
+        setMovedDistanceMeters(null);
+
+        const base = wasTimedOut ? Date.now() : endAtRef.current;
+        endAtRef.current = base + extraMinutes * 60 * 1000;
+        const newRem = Math.ceil((endAtRef.current - Date.now()) / 1000);
+        setRemainingSeconds(Math.max(1, newRem));
+
+        if (timerIntervalRef.current === null) {
+            const intervalSecs = activeTask.loopCheckInMinutes || 10;
+            timerIntervalRef.current = window.setInterval(() => {
+                const cur = Date.now();
+                const remSec = Math.ceil((endAtRef.current - cur) / 1000);
+                const elSec = Math.floor((cur - startedAtRef.current) / 1000);
+                setElapsedSeconds(elSec);
+                if (remSec <= 0) {
+                    setRemainingSeconds(0);
+                    if (timerIntervalRef.current !== null) {
+                        window.clearInterval(timerIntervalRef.current);
+                        timerIntervalRef.current = null;
+                    }
+                    triggerEmergencyAlarm('timeout');
+                    return;
+                }
+                setRemainingSeconds(remSec);
+                if (enableMidwayCheckIn && cur - lastMidwayAtRef.current >= intervalSecs * 60 * 1000) {
+                    lastMidwayAtRef.current = cur;
+                    speakAlert(`小家人溫馨提醒，目前${activeTask.label}已經煮 ${Math.round(elSec / 60)} 分鐘了，記得留意一下火候喔。`);
+                }
+            }, 1000);
+        }
+    };
+
+    const dimDelay = settings.autoDimDelay ?? 10;
+    const totalPlannedSeconds = Math.max(60, targetMinutes * 60);
+    const progressPercent = isRunning
+        ? Math.min(100, Math.max(0, Math.round((remainingSeconds / totalPlannedSeconds) * 100)))
+        : 100;
+
+    return (
+        <div className="flex flex-col items-center justify-start pt-6 sm:pt-10 h-full w-full max-w-3xl px-4 sm:px-6 mx-auto animate-fade-in pb-10 overflow-y-auto custom-scrollbar">
+            {/* Title */}
+            <div className="text-center mb-5 space-y-1.5">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                    <span>🔥</span>
+                    <span>獨立安全輔助工具</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold text-content tracking-tight">煮食看火守護</h2>
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
+                    啟動後如「獨立錄音」般自動省電暗屏並維持螢幕喚醒，倒數歸零或離家移動即發警報
+                </p>
+            </div>
+
+            {completionMessage && !isRunning && (
+                <div className="w-full mb-4 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-800 dark:text-emerald-200 text-sm text-center animate-fade-in-up">
+                    {completionMessage}
+                </div>
+            )}
+
+            {/* Main Card */}
+            {!isRunning ? (
+                <div className="w-full bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-5">
+                    {/* Task Type */}
+                    <div className="space-y-2">
+                        <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 block">料理情境（可選）</label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {COOK_TASK_PRESETS.map((task) => {
+                                const active = selectedTaskId === task.id;
+                                return (
+                                    <button
+                                        key={task.id}
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedTaskId(task.id);
+                                            savePreferredMinutes(task.defaultMinutes);
+                                            if (task.loopCheckInMinutes) setEnableMidwayCheckIn(true);
+                                        }}
+                                        className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 ${
+                                            active
+                                                ? 'bg-amber-500/15 border-amber-500/60 text-content font-semibold'
+                                                : 'bg-background/70 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-amber-500/40'
+                                        }`}
+                                    >
+                                        <span className="text-lg">{task.icon}</span>
+                                        <div className="min-w-0">
+                                            <p className="text-xs truncate">{task.label}</p>
+                                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">預設 {task.defaultMinutes} 分</p>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {/* Time Picker */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">看火提醒時間（未特別指定即採預設值）</label>
+                            <span className="text-sm font-mono font-bold text-amber-600 dark:text-amber-400">{targetMinutes} 分鐘</span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-2">
+                            {[5, 10, 15, 20, 30].map((mins) => (
+                                <button
+                                    key={mins}
+                                    type="button"
+                                    onClick={() => savePreferredMinutes(mins)}
+                                    className={`py-2 rounded-xl border text-xs font-semibold transition-all ${
+                                        targetMinutes === mins
+                                            ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                                            : 'bg-background/70 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-amber-500/50'
+                                    }`}
+                                >
+                                    {mins} 分{mins === 10 ? '(預設)' : ''}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="flex items-center gap-2 pt-1">
+                            <span className="text-xs text-zinc-600 dark:text-zinc-400">自訂分鐘：</span>
+                            <input
+                                type="number"
+                                min={1}
+                                max={180}
+                                value={targetMinutes}
+                                onChange={(e) => savePreferredMinutes(Number(e.target.value) || 1)}
+                                className="w-24 bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1 text-sm font-mono text-content focus:outline-none focus:border-amber-500"
+                            />
+                            <span className="text-xs text-zinc-500">分鐘（1～180）</span>
+                        </div>
+                    </div>
+
+                    {/* Safety Options */}
+                    <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                        <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 cursor-pointer">
+                            <div>
+                                <p className="text-xs font-semibold text-content">📍 離家移動警示（&ge; 150 公尺急響警報）</p>
+                                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                                    記錄開火時高精 GPS 座標；若忘記關火走出住處（螢幕維持本頁或解鎖切回時）立即響警報
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={enableMovementGuard}
+                                onChange={(e) => setEnableMovementGuard(e.target.checked)}
+                                className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0"
+                            />
+                        </label>
+
+                        <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 cursor-pointer">
+                            <div>
+                                <p className="text-xs font-semibold text-content">🔁 中途溫馨關切（每 10 分鐘口頭提示）</p>
+                                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
+                                    適合燉湯／滷味，每隔一段時間輕聲提醒看一下火候水量
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={enableMidwayCheckIn}
+                                onChange={(e) => setEnableMidwayCheckIn(e.target.checked)}
+                                className="w-4 h-4 mt-0.5 accent-amber-600 cursor-pointer shrink-0"
+                            />
+                        </label>
+
+                        {/* Auto-dim quick selector */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
+                            <span className="text-xs text-zinc-600 dark:text-zinc-400">🌙 自動省電暗屏：</span>
+                            <div className="flex items-center gap-1">
+                                {([5, 10, 30, 0] as const).map((sec) => (
+                                    <button
+                                        key={sec}
+                                        type="button"
+                                        onClick={() => updateSettings({ autoDimDelay: sec })}
+                                        className={`px-2 py-1 rounded-md text-xs border transition-colors ${
+                                            dimDelay === sec
+                                                ? 'bg-primary/20 border-primary text-content font-semibold'
+                                                : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
+                                        }`}
+                                    >
+                                        {sec === 0 ? '關閉' : `${sec}秒`}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Start CTA */}
+                    <button
+                        type="button"
+                        onClick={handleStartGuard}
+                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-600 to-red-600 hover:from-amber-500 hover:to-red-500 text-white font-bold text-base shadow-lg shadow-amber-900/25 transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+                    >
+                        <span>🔥</span>
+                        <span>開始看火守護（{targetMinutes} 分鐘）</span>
+                    </button>
+                </div>
+            ) : (
+                /* Running Guard Panel */
+                <div className="w-full bg-surface/95 border border-amber-500/45 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 animate-fade-in-up">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/15 border border-red-500/40 text-red-700 dark:text-red-300 text-xs font-semibold">
+                            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                            {activeTask.icon} {activeTask.label} 看火中
+                        </span>
+                        <span className="text-xs font-mono text-zinc-600 dark:text-zinc-400">
+                            已開火 {formatCountdown(elapsedSeconds)}
+                        </span>
+                    </div>
+
+                    {/* Giant Countdown */}
+                    <div className="text-center py-4 space-y-2">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">距離提醒倒數</p>
+                        <div className="text-5xl sm:text-6xl font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums tracking-wider">
+                            {formatCountdown(remainingSeconds)}
+                        </div>
+                        {/* Progress bar */}
+                        <div className="w-full h-2 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden mt-3">
+                            <div
+                                className="h-full bg-gradient-to-r from-amber-500 to-red-500 transition-all duration-1000"
+                                style={{ width: `${progressPercent}%` }}
+                            />
+                        </div>
+                    </div>
+
+                    {gpsStatusText && (
+                        <div className="text-xs px-3 py-2 rounded-xl bg-background/80 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                            {gpsStatusText}
+                        </div>
+                    )}
+
+                    {/* Active Action Controls */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <button
+                            type="button"
+                            onClick={handleConfirmStoveOff}
+                            className="sm:col-span-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/20 transition-colors"
+                        >
+                            ✅ 我已關閉瓦斯爐（解除）
+                        </button>
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handleExtendMinutes(5)}
+                                className="flex-1 py-3 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                            >
+                                +5 分
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setManualDimSignal((s) => s + 1)}
+                                className="flex-1 py-3 px-3 rounded-xl bg-surface dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-content hover:border-primary transition-colors whitespace-nowrap"
+                                title="立即切換為 OLED 低耗電暗屏"
+                            >
+                                🌙 變暗
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Honest Safety Notice */}
+            <div className="w-full mt-5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-900 dark:text-amber-200/90 leading-relaxed space-y-1">
+                <p className="font-semibold">⚠️ 居家安全重要提醒（僅作輔助第二道防線）</p>
+                <p>
+                    1. 瀏覽器網頁若手動按手機電源鍵鎖屏或切換至其他 App，系統可能會休眠暫停計時與 GPS 追蹤；使用本功能時請<strong>維持本頁面開啟</strong>（畫面會自動調至 OLED 最低亮度省電）。
+                </p>
+                <p>
+                    2. 瓦斯爐安全務必以<strong>爐具自動熄火裝置／實體定時器或手機系統內建「時鐘計時器」</strong>為主，切勿僅依賴單一網頁工具。
+                </p>
+            </div>
+
+            {/* Emergency Full-Screen Bright Alert Modal (automatically hides Dim Overlay) */}
+            {alarmReason && (
+                <div
+                    role="alertdialog"
+                    aria-modal="true"
+                    aria-label="緊急關火提醒"
+                    className="fixed inset-0 z-[600] bg-red-950/95 backdrop-blur-md flex items-center justify-center p-5 animate-fade-in"
+                >
+                    <div className="w-full max-w-md bg-zinc-950 border-2 border-red-500 rounded-3xl p-6 text-center space-y-5 shadow-[0_0_50px_rgba(239,68,68,0.55)]">
+                        <div className="w-20 h-20 mx-auto rounded-full bg-red-500/20 border-2 border-red-500 flex items-center justify-center text-4xl animate-bounce">
+                            🚨
+                        </div>
+                        <div className="space-y-2">
+                            <h3 className="text-xl sm:text-2xl font-bold text-red-400">
+                                {alarmReason === 'moved'
+                                    ? `偵測到離家移動（約 ${movedDistanceMeters ?? 150} 公尺）！`
+                                    : '煮食時間到！請立刻去關火！'}
+                            </h3>
+                            <p className="text-sm text-zinc-200 leading-relaxed">
+                                {alarmReason === 'moved'
+                                    ? `您的「${activeTask.label}」看火守護尚未按下「已關火」，請馬上檢查瓦斯爐是否關閉或盡速折返！`
+                                    : `廚房的「${activeTask.label}」已經煮了 ${formatCountdown(elapsedSeconds)}，還沒確認關火前提醒會持續響聲！`}
+                            </p>
+                        </div>
+                        <div className="space-y-2.5 pt-2">
+                            <button
+                                type="button"
+                                onClick={handleConfirmStoveOff}
+                                className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-lg transition-colors"
+                            >
+                                ✅ 我已關閉瓦斯爐（解除警報）
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleExtendMinutes(5)}
+                                className="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-sm font-medium transition-colors"
+                            >
+                                ⏱️ 人還在現場顧火，延長 5 分鐘
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Auto OLED Dim Overlay while Guard is Running (auto-lifts immediately if alarm fires) */}
+            <RecordingDimOverlay
+                isActive={isRunning && !alarmReason}
+                delaySeconds={dimDelay}
+                durationText={formatCountdown(remainingSeconds)}
+                statusLabel={`🔥 ${activeTask.label} 看火倒數中`}
+                subtitle="🔥 螢幕省電暗屏中（持續倒數與偵測移動，勿按電源鍵鎖屏）"
+                autoDimOnDesktop={true}
+                manualDimSignal={manualDimSignal}
+            />
+        </div>
+    );
+};
+
+export default CookingGuardView;

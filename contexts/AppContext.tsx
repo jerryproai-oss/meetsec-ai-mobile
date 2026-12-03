@@ -30,8 +30,8 @@ interface AppContextType {
   isSidebarOpen: boolean;
   setSidebarOpen: (isOpen: boolean) => void;
 
-  viewMode: 'meeting' | 'recording' | 'translator' | 'chat';
-  setViewMode: (mode: 'meeting' | 'recording' | 'translator' | 'chat') => void;
+  viewMode: 'meeting' | 'recording' | 'translator' | 'chat' | 'cooking';
+  setViewMode: (mode: 'meeting' | 'recording' | 'translator' | 'chat' | 'cooking') => void;
 }
 
 
@@ -217,7 +217,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('home');
   const [isSidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
-  const [viewMode, setViewMode] = useState<'meeting' | 'recording' | 'translator' | 'chat'>('meeting');
+  const [viewMode, setViewMode] = useState<'meeting' | 'recording' | 'translator' | 'chat' | 'cooking'>('meeting');
 
   useEffect(() => {
     localStorage.setItem('proactor_settings', JSON.stringify(settings));

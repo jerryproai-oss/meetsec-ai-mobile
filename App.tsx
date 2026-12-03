@@ -8,6 +8,7 @@ import AudioVisualizer from './components/AudioVisualizer';
 import RecorderView from './components/RecorderView';
 import TranslatorView from './components/TranslatorView';
 import ChatView from './components/ChatView';
+import CookingGuardView from './components/CookingGuardView';
 import Sidebar from './components/Sidebar';
 import AssistantPanel from './components/AssistantPanel';
 
@@ -107,6 +108,10 @@ const AppLayout: React.FC = () => {
           ) : viewMode === 'chat' ? (
             <div className="flex-1 relative flex flex-col min-h-0 z-30">
               <ChatView />
+            </div>
+          ) : viewMode === 'cooking' ? (
+            <div className="flex-1 relative flex flex-col min-h-0 bg-background z-30">
+              <CookingGuardView />
             </div>
           ) : (
             <>
