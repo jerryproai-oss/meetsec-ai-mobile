@@ -97,21 +97,37 @@ const loadPreferredVoiceDismiss = (): boolean => {
     return true;
 };
 
+const isAiAlarmEcho = (rawTranscript: string): boolean => {
+    const text = rawTranscript.replace(/\s+/g, '');
+    return /(?:提醒您|緊急提醒|偵測到手機移動|到達預設時間|確認爐台火源|檢查家中爐火|溫馨提醒|小家人發現你|拿著手機離開廚房|端鍋時?記得小心燙)/.test(
+        text
+    );
+};
+
 /**
- * Matches affirmative stove-off / alarm-dismiss voice commands while rejecting negative contexts.
+ * Matches affirmative stove-off / alarm-dismiss voice commands while rejecting negative contexts
+ * and AI self-broadcast echoes.
  */
-const isVoiceDismissCommand = (rawTranscript: string): boolean => {
+const isVoiceDismissCommand = (rawTranscript: string, isAlarmActive = false): boolean => {
     const text = rawTranscript.replace(/\s+/g, '');
     if (!text) return false;
-    if (/還沒|沒關|未關|不要關|別關|忘記關|沒辦法關/.test(text)) {
+    if (isAiAlarmEcho(text)) return false;
+    if (/還沒|還未|沒關|未關|不要關|別關|忘記關|沒辦法關|尚未關|先不要|等一下|还没|没关|不要关|别关/.test(text)) {
         return false;
     }
-    return (
-        /(?:已經|我|都)?(?:關火|關掉瓦斯|關閉瓦斯|瓦斯關|火關|關爐|關瓦斯)/.test(text) ||
-        /(?:^解除$|解除(?:看火|守護|警報|提醒|吧|了|囉))/.test(text) ||
-        /(?:關閉|停止|取消)(?:看火|守護|警報|提醒)/.test(text) ||
-        /(?:我|已經)?(?:煮好了|煮完了)/.test(text)
-    );
+    if (
+        /(?:已經|我|都|剛|剛剛|剛才|已经|刚)?(?:關火|關瓦斯|瓦斯關|火關|關爐|關好了|關掉了|解除了|煮好了|煮完了|关火|关瓦斯|关好了|关掉了|解除了|煮好了)/.test(text) ||
+        /解除/.test(text) ||
+        /(?:關閉|停止|取消|關掉|关闭|关掉)(?:看火|守護|警報|提醒|倒數|計時)/.test(text)
+    ) {
+        return true;
+    }
+    if (isAlarmActive) {
+        return /(?:^|，|。)(?:我)?(?:關了|關掉|好了|停止|關閉|收到|知道了|可以了|停|安靜|关了|好了|关闭)(?:了|啦|囉|喔)?$/.test(
+            text
+        );
+    }
+    return false;
 };
 
 const concatUint8Chunks = (chunks: Uint8Array[]): Uint8Array => {
@@ -491,8 +507,10 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const isRunningRef = useRef(false);
     const enableVoiceDismissRef = useRef(enableVoiceDismiss);
     const isExternalMicBusyRef = useRef(isExternalMicBusy);
+    const alarmReasonRef = useRef<AlarmReason>(null);
     isRunningRef.current = isRunning;
     enableVoiceDismissRef.current = enableVoiceDismiss;
+    alarmReasonRef.current = alarmReason;
 
     const startedAtRef = useRef<number>(0);
     const endAtRef = useRef<number>(0);
@@ -618,15 +636,23 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
                     const results = event.results;
                     if (!results) return;
+                    let latestSnippet = '';
                     for (let i = event.resultIndex || 0; i < results.length; i += 1) {
                         const result = results[i];
                         for (let j = 0; j < result.length; j += 1) {
                             const transcript = String(result[j]?.transcript || '').trim();
-                            if (transcript && isVoiceDismissCommand(transcript)) {
+                            if (!transcript) continue;
+                            if (!latestSnippet) latestSnippet = transcript;
+                            if (isVoiceDismissCommand(transcript, alarmReasonRef.current !== null)) {
                                 confirmDismissRef.current('voice', transcript);
                                 return;
                             }
                         }
+                    }
+                    if (latestSnippet && !isAiAlarmEcho(latestSnippet)) {
+                        setVoiceListenStatusText(
+                            `🎙️ 已聽到：「${latestSnippet.slice(0, 18)}」（請說「我關火了」或「解除」）`
+                        );
                     }
                 };
 
@@ -634,6 +660,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     const errCode = event?.error;
                     if (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
                         shouldKeepListeningRef.current = false;
+                        setBackgroundMicHold(false);
                         setVoiceListenStatusText('🎙️ 麥克風未授權或被佔用，目前僅使用按鈕解除');
                     }
                 };
@@ -647,7 +674,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                         recognitionRestartTimerRef.current = window.setTimeout(() => {
                             recognitionRestartTimerRef.current = null;
                             launch();
-                        }, 450);
+                        }, 280);
                     }
                 };
 
@@ -715,15 +742,18 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             window.speechSynthesis.cancel();
             const utter = new SpeechSynthesisUtterance(text);
             utter.lang = 'zh-TW';
+            const voices = window.speechSynthesis.getVoices?.() || [];
+            const twVoice =
+                voices.find((v) => /zh[-_]tw/i.test(v.lang)) ||
+                voices.find((v) => /zh[-_]hant/i.test(v.lang));
+            if (twVoice) {
+                utter.voice = twVoice;
+            }
             utter.rate = 0.96;
             utter.pitch = 1.05;
             if (suppressEcho) {
-                suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 6500);
-                const clearTail = () => {
-                    suppressVoiceUntilRef.current = Math.max(Date.now() + 900, suppressVoiceUntilRef.current - 4500);
-                };
-                utter.onend = clearTail;
-                utter.onerror = clearTail;
+                // Brief 350ms guard only; content-based echo filter handles self-speech without blocking real voice commands
+                suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 350);
             }
             window.speechSynthesis.speak(utter);
         } catch {
@@ -737,10 +767,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         delayAfterSirenMs = 0,
     ) => {
         stopVoicePlayback();
-        suppressVoiceUntilRef.current = Math.max(
-            suppressVoiceUntilRef.current,
-            Date.now() + delayAfterSirenMs + 5500
-        );
+        suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 300);
 
         const runPlayback = () => {
             const cachedBuffer = voiceBuffersRef.current[kind];
@@ -756,15 +783,10 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     gain.gain.value = 1.25;
                     source.connect(gain);
                     gain.connect(ctx.destination);
-                    suppressVoiceUntilRef.current = Math.max(
-                        suppressVoiceUntilRef.current,
-                        Date.now() + Math.ceil(cachedBuffer.duration * 1000) + 900
-                    );
                     source.onended = () => {
                         if (activeVoiceSourceRef.current === source) {
                             activeVoiceSourceRef.current = null;
                         }
-                        suppressVoiceUntilRef.current = Date.now() + 850;
                     };
                     activeVoiceSourceRef.current = source;
                     source.start();
@@ -1107,7 +1129,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
 
             const chimeMs = playThsrDepartureChime(ctx, { gentle, repeats: 3 });
-            suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + chimeMs + 450);
+            suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + 300);
 
             if (!gentle && typeof navigator !== 'undefined' && navigator.vibrate) {
                 navigator.vibrate([350, 120, 350, 120, 500]);
@@ -1563,7 +1585,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                             </button>
                             {enableVoiceDismiss && voiceSupported && !isExternalMicBusy && (
                                 <p className="text-xs text-emerald-300/95 bg-emerald-500/10 border border-emerald-500/30 rounded-xl py-1.5 px-3">
-                                    🎙️ 或於警報間隔直接說出「我關火了」、「解除警報」也可解除
+                                    {voiceListenStatusText || '🎙️ 語音待命中：隨時直接說「我關火了」、「關好了」或「解除」即可取消警報'}
                                 </p>
                             )}
                             <button

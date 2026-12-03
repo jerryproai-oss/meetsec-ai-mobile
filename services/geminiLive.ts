@@ -286,10 +286,10 @@ export class GeminiLiveService {
 1. 與會者會自然混用「台灣國語」與「台語／臺灣閩南語」（例如同一句中穿插台語詞彙、俗語或口音）。請依實際語意精準理解國台語夾雜內容，不可將台語發音硬猜成毫無關聯的國語諧音錯字。
 2. 所有即時語音轉錄（inputAudioTranscription）、AI 回應轉錄（outputAudioTranscription）與文字回覆，一律輸出清楚順暢的【繁體中文（台灣正體字）】，嚴禁使用簡體中文。`;
       } else {
-        languagePrompt = `【語言預設規範（極重要）】
-本系統所有對話與內容一律以【繁體中文（台灣正體字）】為預設語言：
-1. 即時語音轉錄（inputAudioTranscription）與 AI 回應轉錄（outputAudioTranscription）必須嚴格輸出台灣繁體中文與台灣慣用術語。
-2. 除非使用者明確要求切換為其他語言，否則所有口說回覆與文字內容嚴禁輸出簡體中文（简体中文）。`;
+        languagePrompt = `【第一優先語言規範（繁體中文・台灣）】
+本系統所有對話、語音辨識與輸出內容一律以【繁體中文（台灣正體字）】為第一優先語言：
+1. 即時語音轉錄（inputAudioTranscription）與 AI 回應轉錄（outputAudioTranscription）必須優先辨識台灣國語口音並嚴格輸出台灣繁體中文與台灣慣用術語，嚴禁將背景音誤判為泰語／東南亞語或輸出簡體中文（简体中文）。
+2. 除非使用者明確要求切換為其他語言，否則所有口說回覆與文字內容一律使用繁體中文（台灣）。`;
       }
 
       const finalSystemInstruction = `${baseSystemPrompt}\n${contextPrompt}\n${languagePrompt}\n${options.systemInstruction || ''}`;

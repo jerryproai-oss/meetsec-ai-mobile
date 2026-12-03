@@ -52,18 +52,18 @@ const CookingGuardView: React.FC = () => {
     return (
         <div className="flex flex-col justify-between h-full min-h-0 w-full max-w-5xl px-4 sm:px-6 mx-auto py-3 sm:py-4 gap-2.5 overflow-y-auto md:overflow-hidden animate-fade-in custom-scrollbar">
             {/* Compact Header Bar */}
-            <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 pb-1 border-b border-zinc-200/70 dark:border-zinc-800/70">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                    <h2 className="text-lg sm:text-xl font-bold text-content tracking-tight flex items-center gap-1.5">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800/70">
+                <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-content tracking-tight flex items-center gap-1.5 whitespace-nowrap">
                         <span>🔥</span>
                         <span>煮食看火守護</span>
                     </h2>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-semibold whitespace-nowrap">
                         全域常駐安全守護
                     </span>
                 </div>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                    切去翻譯／會議／小家人聊天時仍背景倒數與偵測離家；切回本頁自動省電暗屏
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                    切去其他功能仍背景倒數偵測；切回本頁自動省電暗屏
                 </p>
             </div>
 
@@ -130,13 +130,13 @@ const CookingGuardView: React.FC = () => {
                                             key={mins}
                                             type="button"
                                             onClick={() => savePreferredMinutes(mins)}
-                                            className={`py-1.5 rounded-xl border text-xs font-semibold transition-all ${
+                                            className={`py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-all ${
                                                 targetMinutes === mins
                                                     ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
                                                     : 'bg-background/70 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-amber-500/50'
                                             }`}
                                         >
-                                            {mins} 分{mins === 10 ? '(預設)' : ''}
+                                            {mins} 分
                                         </button>
                                     ))}
                                 </div>
@@ -250,7 +250,7 @@ const CookingGuardView: React.FC = () => {
                                                     savePreferredMidwayMinutes(mins);
                                                     setEnableMidwayCheckIn(true);
                                                 }}
-                                                className={`py-1 rounded-lg border text-[11px] font-semibold transition-all ${
+                                                className={`py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap transition-all ${
                                                     midwayIntervalMinutes === mins && enableMidwayCheckIn
                                                         ? 'bg-amber-500/15 border-amber-500/70 text-content'
                                                         : midwayIntervalMinutes === mins
@@ -258,7 +258,7 @@ const CookingGuardView: React.FC = () => {
                                                             : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/40'
                                                 }`}
                                             >
-                                                每 {mins} 分
+                                                {mins}分
                                             </button>
                                         ))}
                                     </div>

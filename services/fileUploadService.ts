@@ -253,8 +253,11 @@ const transcribeWithOpenAI = async (file: File, settings: AppSettings): Promise<
   formData.append("file", file);
   formData.append("model", "whisper-1");
 
-  // Language hint (ISO-639-1)
-  if (settings.recordingLanguage === 'zh-TW' || settings.recordingLanguage === 'zh-TW-nan') formData.append("language", "zh");
+  // Language hint (ISO-639-1) & Traditional Chinese (Taiwan) priority prompt for Whisper
+  if (settings.recordingLanguage === 'zh-TW' || settings.recordingLanguage === 'zh-TW-nan') {
+    formData.append("language", "zh");
+    formData.append("prompt", "以下音訊為台灣現場對話，第一優先使用繁體中文（台灣正體字）與台灣慣用語轉錄，嚴禁輸出簡體中文。");
+  }
   else if (settings.recordingLanguage === 'ja-JP') formData.append("language", "ja");
   else if (settings.recordingLanguage === 'en-US') formData.append("language", "en");
 
