@@ -1065,7 +1065,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
 
             const buf = await decodeAudioData(pcm, previewCtx, 24000, 1);
-            const chimeDelayMs = playThsrDepartureChime(previewCtx, { gentle: true });
+            const chimeDelayMs = playThsrDepartureChime(previewCtx, { gentle: true, repeats: 3 });
             const source = previewCtx.createBufferSource();
             const gain = previewCtx.createGain();
             source.buffer = buf;
@@ -1101,7 +1101,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 void ctx.resume();
             }
 
-            const chimeMs = playThsrDepartureChime(ctx, { gentle });
+            const chimeMs = playThsrDepartureChime(ctx, { gentle, repeats: 3 });
             suppressVoiceUntilRef.current = Math.max(suppressVoiceUntilRef.current, Date.now() + chimeMs + 450);
 
             if (!gentle && typeof navigator !== 'undefined' && navigator.vibrate) {
@@ -1109,7 +1109,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             }
             return chimeMs;
         } catch {
-            return gentle ? 400 : 680;
+            return 2650;
         }
     }, []);
 
@@ -1140,7 +1140,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         };
 
         fireOnce();
-        alarmLoopRef.current = window.setInterval(fireOnce, 10500);
+        alarmLoopRef.current = window.setInterval(fireOnce, 11500);
     }, [activeTask.label, movementDistanceMeters, playSirenBurst, playVoiceAlert, stopAlarmLoop]);
 
     const teardownHardware = useCallback((preserveAudioContext = false) => {

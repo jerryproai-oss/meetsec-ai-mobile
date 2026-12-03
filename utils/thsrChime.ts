@@ -11,38 +11,44 @@ interface ChimeNote {
   velocity?: number;
 }
 
-const THSR_FULL_NOTES: ChimeNote[] = [
-  // Phrase 1: crisp ascending & descending F-major departure motif
-  { freq: 523.25, startSec: 0.0, durationSec: 0.34, velocity: 0.85 }, // C5
-  { freq: 698.46, startSec: 0.13, durationSec: 0.34, velocity: 0.9 }, // F5
-  { freq: 880.0, startSec: 0.26, durationSec: 0.36, velocity: 0.95 }, // A5
-  { freq: 1046.5, startSec: 0.39, durationSec: 0.4, velocity: 1.0 }, // C6
-  { freq: 880.0, startSec: 0.52, durationSec: 0.34, velocity: 0.9 }, // A5
-  { freq: 698.46, startSec: 0.65, durationSec: 0.36, velocity: 0.85 }, // F5
-
-  // Phrase 2: iconic repeating rail departure cadence
-  { freq: 523.25, startSec: 0.84, durationSec: 0.34, velocity: 0.88 }, // C5
-  { freq: 698.46, startSec: 0.97, durationSec: 0.34, velocity: 0.92 }, // F5
-  { freq: 880.0, startSec: 1.1, durationSec: 0.36, velocity: 0.96 }, // A5
-  { freq: 1046.5, startSec: 1.23, durationSec: 0.42, velocity: 1.0 }, // C6
-  { freq: 880.0, startSec: 1.36, durationSec: 0.34, velocity: 0.9 }, // A5
-  { freq: 698.46, startSec: 1.49, durationSec: 0.36, velocity: 0.85 }, // F5
-
-  // Warm station chime resolution chord (F5 + A5 + C6)
-  { freq: 523.25, startSec: 1.64, durationSec: 0.85, velocity: 0.65 },
-  { freq: 698.46, startSec: 1.64, durationSec: 0.9, velocity: 0.72 },
-  { freq: 880.0, startSec: 1.64, durationSec: 0.85, velocity: 0.6 },
+const SINGLE_PHRASE_NOTES: ChimeNote[] = [
+  { freq: 523.25, startSec: 0.0, durationSec: 0.32, velocity: 0.86 }, // C5
+  { freq: 698.46, startSec: 0.12, durationSec: 0.32, velocity: 0.9 }, // F5
+  { freq: 880.0, startSec: 0.24, durationSec: 0.34, velocity: 0.95 }, // A5
+  { freq: 1046.5, startSec: 0.36, durationSec: 0.38, velocity: 1.0 }, // C6
+  { freq: 880.0, startSec: 0.48, durationSec: 0.32, velocity: 0.9 }, // A5
+  { freq: 698.46, startSec: 0.6, durationSec: 0.34, velocity: 0.85 }, // F5
 ];
 
-const THSR_GENTLE_NOTES: ChimeNote[] = [
-  { freq: 523.25, startSec: 0.0, durationSec: 0.34, velocity: 0.8 },
-  { freq: 698.46, startSec: 0.13, durationSec: 0.34, velocity: 0.85 },
-  { freq: 880.0, startSec: 0.26, durationSec: 0.36, velocity: 0.9 },
-  { freq: 1046.5, startSec: 0.39, durationSec: 0.42, velocity: 0.95 },
-  { freq: 880.0, startSec: 0.52, durationSec: 0.34, velocity: 0.85 },
-  { freq: 698.46, startSec: 0.65, durationSec: 0.75, velocity: 0.75 },
-  { freq: 523.25, startSec: 0.78, durationSec: 0.8, velocity: 0.65 },
-];
+const PHRASE_STRIDE_SEC = 0.78;
+
+const buildThsrChimeNotes = (repeats: number): { notes: ChimeNote[]; voiceDelayMs: number } => {
+  const safeRepeats = Math.max(1, Math.min(6, Math.round(repeats)));
+  const notes: ChimeNote[] = [];
+
+  for (let i = 0; i < safeRepeats; i++) {
+    const offset = i * PHRASE_STRIDE_SEC;
+    for (const n of SINGLE_PHRASE_NOTES) {
+      notes.push({
+        freq: n.freq,
+        startSec: offset + n.startSec,
+        durationSec: n.durationSec,
+        velocity: n.velocity,
+      });
+    }
+  }
+
+  // Warm station chime resolution chord (C5 + F5 + A5) after the final phrase
+  const chordStartSec = safeRepeats * PHRASE_STRIDE_SEC;
+  notes.push(
+    { freq: 523.25, startSec: chordStartSec, durationSec: 0.85, velocity: 0.65 },
+    { freq: 698.46, startSec: chordStartSec, durationSec: 0.9, velocity: 0.72 },
+    { freq: 880.0, startSec: chordStartSec, durationSec: 0.85, velocity: 0.6 }
+  );
+
+  const voiceDelayMs = Math.round((chordStartSec + 0.31) * 1000);
+  return { notes, voiceDelayMs };
+};
 
 const scheduleBellNote = (
   ctx: AudioContext,
@@ -52,7 +58,6 @@ const scheduleBellNote = (
   masterGainScale: number
 ) => {
   const start = baseTime + note.startSec;
-  const end = start + note.durationSec;
   const vel = (note.velocity ?? 0.9) * masterGainScale;
 
   // Fundamental + bright celesta 2x & shimmer 3x overtones
@@ -80,21 +85,19 @@ const scheduleBellNote = (
     osc.start(start);
     osc.stop(Math.max(start + 0.06, partialEnd + 0.02));
   }
-
-  // Keep end reference clean
-  void end;
 };
 
 /**
- * Plays the THSR departure chime and returns the recommended delay (ms)
- * before starting a spoken announcement cleanly after the chime.
+ * Plays the THSR departure chime (defaulting to 3 motif repeats) and returns
+ * the recommended delay (ms) before starting a spoken announcement cleanly.
  */
 export const playThsrDepartureChime = (
   ctx: AudioContext,
-  options?: { gentle?: boolean }
+  options?: { gentle?: boolean; repeats?: number }
 ): number => {
   const gentle = Boolean(options?.gentle);
-  const notes = gentle ? THSR_GENTLE_NOTES : THSR_FULL_NOTES;
+  const repeats = options?.repeats ?? 3;
+  const { notes, voiceDelayMs } = buildThsrChimeNotes(repeats);
   const masterScale = gentle ? 0.72 : 1.0;
 
   const filter = ctx.createBiquadFilter();
@@ -115,5 +118,5 @@ export const playThsrDepartureChime = (
     scheduleBellNote(ctx, filter, note, now, masterScale);
   }
 
-  return gentle ? 1150 : 1950;
+  return voiceDelayMs;
 };
