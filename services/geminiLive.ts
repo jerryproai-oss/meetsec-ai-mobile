@@ -488,11 +488,13 @@ export class GeminiLiveService {
     const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
     if (base64Audio) {
       options.onAudioData(0.5);
-      this.nextStartTime = Math.max(this.nextStartTime, this.audioContext.currentTime);
+      if (this.audioContext.state === 'suspended') {
+        void this.audioContext.resume();
+      }
 
       const audioBytes = base64ToBytes(base64Audio);
-
-      const int16 = new Int16Array(audioBytes.buffer);
+      const usableLen = audioBytes.byteLength - (audioBytes.byteLength % 2);
+      const int16 = new Int16Array(audioBytes.buffer, audioBytes.byteOffset, Math.floor(usableLen / 2));
       const float32 = new Float32Array(int16.length);
       for (let i = 0; i < int16.length; i++) {
         float32[i] = int16[i] / 32768.0;
@@ -501,12 +503,14 @@ export class GeminiLiveService {
 
       if (!this.isAiMuted) {
         const audioBuffer = await decodeAudioData(audioBytes, this.audioContext, 24000, 1);
+        if (!this.active || !this.audioContext || (this.audioContext.state as AudioContextState) === 'closed') return;
+        const startAt = Math.max(this.nextStartTime, this.audioContext.currentTime);
         const source = this.audioContext.createBufferSource();
         source.buffer = audioBuffer;
         source.connect(this.audioContext.destination);
         source.addEventListener('ended', () => this.sources.delete(source));
-        source.start(this.nextStartTime);
-        this.nextStartTime += audioBuffer.duration;
+        source.start(startAt);
+        this.nextStartTime = startAt + audioBuffer.duration;
         this.sources.add(source);
       }
     }

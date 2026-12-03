@@ -28,8 +28,13 @@ export async function decodeAudioData(
   sampleRate: number,
   numChannels: number,
 ): Promise<AudioBuffer> {
-  const dataInt16 = new Int16Array(data.buffer);
-  const frameCount = dataInt16.length / numChannels;
+  const usableByteLen = data.byteLength - (data.byteLength % 2);
+  const alignedBytes =
+    data.byteOffset === 0 && data.byteLength === usableByteLen
+      ? data
+      : data.slice(0, usableByteLen);
+  const dataInt16 = new Int16Array(alignedBytes.buffer, 0, Math.floor(usableByteLen / 2));
+  const frameCount = Math.floor(dataInt16.length / numChannels);
   const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
 
   for (let channel = 0; channel < numChannels; channel++) {
@@ -203,22 +208,21 @@ export function encodeMP3(samples: Float32Array, sampleRate: number = 44100): Bl
 // New: Mixer for System + Mic
 export class AudioMixer {
   private ctx: AudioContext;
-  private merger: ChannelMergerNode;
+  private mixBus: GainNode;
   private sources: MediaStreamAudioSourceNode[] = [];
   private destination: MediaStreamAudioDestinationNode;
 
   constructor(ctx: AudioContext) {
     this.ctx = ctx;
-    this.merger = ctx.createChannelMerger(2); // Stereo processing
+    this.mixBus = ctx.createGain();
+    this.mixBus.gain.value = 1.0;
     this.destination = ctx.createMediaStreamDestination();
-    this.merger.connect(this.destination);
+    this.mixBus.connect(this.destination);
   }
 
   addStream(stream: MediaStream) {
     const source = this.ctx.createMediaStreamSource(stream);
-    // Connect source to merger. 
-    // Note: In a real app we might want GainNodes here for individual volume control
-    source.connect(this.merger);
+    source.connect(this.mixBus);
     this.sources.push(source);
   }
 
@@ -228,7 +232,7 @@ export class AudioMixer {
 
   cleanup() {
     this.sources.forEach(s => s.disconnect());
-    this.merger.disconnect();
+    this.mixBus.disconnect();
     this.sources = [];
   }
 }

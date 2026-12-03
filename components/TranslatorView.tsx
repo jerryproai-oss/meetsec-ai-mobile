@@ -859,12 +859,15 @@ const TranslatorView: React.FC = () => {
         const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
         if (base64Audio && audioContextRef.current) {
             const ctx = audioContextRef.current;
-            nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
+            if (ctx.state === 'suspended') {
+                void ctx.resume();
+            }
             modelSpeakingRef.current = true;
 
             const audioBytes = base64ToBytes(base64Audio);
             decodeAudioData(audioBytes, ctx, 24000, 1).then(audioBuffer => {
-                if (!activeRef.current) return;
+                if (!activeRef.current || (ctx.state as AudioContextState) === 'closed') return;
+                const startAt = Math.max(nextStartTimeRef.current, ctx.currentTime);
                 const source = ctx.createBufferSource();
                 source.buffer = audioBuffer;
                 source.connect(ctx.destination);
@@ -875,10 +878,10 @@ const TranslatorView: React.FC = () => {
                         micCooldownUntilRef.current = Date.now() + 450;
                     }
                 });
-                source.start(nextStartTimeRef.current);
-                nextStartTimeRef.current += audioBuffer.duration;
+                source.start(startAt);
+                nextStartTimeRef.current = startAt + audioBuffer.duration;
                 audioSourcesRef.current.add(source);
-            });
+            }).catch(() => {});
         }
 
         // Interrupted

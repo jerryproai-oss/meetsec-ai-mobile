@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { acquireMicLeaseReady, releaseMicLease, useMicLease } from '../utils/micCoordinator';
 import { requestMicrophoneStream } from '../utils/audioUtils';
+import { playThsrDepartureChime } from '../utils/thsrChime';
 
 const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const [permissionState, setPermissionState] = useState<PermissionState | 'unknown' | 'prompt'>('unknown');
@@ -14,6 +15,8 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const [isRecording, setIsRecording] = useState(false);
     useMicLease('mic-tester', isTesting || isRecording);
     const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
+    const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
+    const [speakerStatus, setSpeakerStatus] = useState<string | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const chunksRef = useRef<Blob[]>([]);
 
@@ -134,7 +137,8 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             };
 
             recorder.onstop = () => {
-                const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+                const actualMime = recorder.mimeType || 'audio/webm';
+                const blob = new Blob(chunksRef.current, { type: actualMime });
                 setRecordedBlob(blob);
             };
 
@@ -158,6 +162,38 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             mediaRecorderRef.current.stop();
         }
         setIsRecording(false);
+    };
+
+    useEffect(() => {
+        if (!recordedBlob) {
+            setRecordedUrl(null);
+            return;
+        }
+        const url = URL.createObjectURL(recordedBlob);
+        setRecordedUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [recordedBlob]);
+
+    const testSpeakerOutput = async () => {
+        setError(null);
+        setSpeakerStatus('🔊 正在播放高鐵啟程音測試喇叭輸出...');
+        try {
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+                await ctx.resume();
+            }
+            const durationMs = playThsrDepartureChime(ctx, { gentle: true, repeats: 1 });
+            window.setTimeout(() => {
+                if ((ctx.state as AudioContextState) !== 'closed') {
+                    void ctx.close().catch(() => {});
+                }
+                setSpeakerStatus('✅ 喇叭測試完成（若有聽見清脆高鐵鐘琴聲代表輸出正常）');
+            }, durationMs + 700);
+        } catch (err: any) {
+            setSpeakerStatus(null);
+            setError(`喇叭輸出測試失敗：${err?.message || '請檢查裝置音量或瀏覽器音訊權限'}`);
+        }
     };
 
     useEffect(() => {
@@ -238,10 +274,10 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                         <p className="text-xs text-zinc-600 dark:text-zinc-400 text-right">請對著麥克風說話，確認綠條有跳動</p>
                     </div>
 
-                    {/* 4. Record Test */}
-                    <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
-                        <h4 className="text-sm font-semibold text-content">錄音測試 (Sound Check)</h4>
-                        <div className="flex gap-4 items-center">
+                    {/* 4. Record & Speaker Test */}
+                    <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                        <h4 className="text-sm font-semibold text-content">錄音與喇叭測試 (Sound & Speaker Check)</h4>
+                        <div className="flex gap-2.5 items-center">
                             {!isRecording ? (
                                 <button
                                     onClick={startRecordTest}
@@ -259,12 +295,25 @@ const MicrophoneTester: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                                     停止測試
                                 </button>
                             )}
+                            <button
+                                type="button"
+                                onClick={testSpeakerOutput}
+                                className="px-3.5 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 rounded-xl text-amber-800 dark:text-amber-200 text-sm font-medium transition-colors whitespace-nowrap"
+                            >
+                                🔊 測試喇叭
+                            </button>
                         </div>
 
-                        {recordedBlob && !isRecording && (
+                        {speakerStatus && (
+                            <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-1.5">
+                                {speakerStatus}
+                            </p>
+                        )}
+
+                        {recordedUrl && !isRecording && (
                             <div className="bg-zinc-100 dark:bg-zinc-800 rounded-xl p-3 animate-fade-in-up border border-zinc-200 dark:border-zinc-700">
                                 <p className="text-xs text-zinc-600 dark:text-zinc-300 mb-2">試聽剛才的錄音：</p>
-                                <audio controls src={URL.createObjectURL(recordedBlob)} className="w-full h-8" />
+                                <audio controls src={recordedUrl} className="w-full h-8" />
                             </div>
                         )}
                     </div>
