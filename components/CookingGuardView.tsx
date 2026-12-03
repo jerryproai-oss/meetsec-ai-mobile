@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { useApp } from '../contexts/AppContext';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -1073,43 +1074,49 @@ const CookingGuardView: React.FC = () => {
                                 />
                             </label>
 
-                            {enableMidwayCheckIn && (
-                                <div className="space-y-2 pt-1">
-                                    <div className="grid grid-cols-5 gap-1.5">
-                                        {[2, 3, 5, 10, 15].map((mins) => (
-                                            <button
-                                                key={mins}
-                                                type="button"
-                                                onClick={() => savePreferredMidwayMinutes(mins)}
-                                                className={`py-1.5 rounded-lg border text-[11px] font-semibold transition-all ${
-                                                    midwayIntervalMinutes === mins
-                                                        ? 'bg-amber-500/15 border-amber-500/70 text-content'
+                            <div className={`space-y-2 pt-1 transition-opacity ${enableMidwayCheckIn ? 'opacity-100' : 'opacity-65'}`}>
+                                <div className="grid grid-cols-5 gap-1.5">
+                                    {[2, 3, 5, 10, 15].map((mins) => (
+                                        <button
+                                            key={mins}
+                                            type="button"
+                                            onClick={() => {
+                                                savePreferredMidwayMinutes(mins);
+                                                setEnableMidwayCheckIn(true);
+                                            }}
+                                            className={`py-1.5 rounded-lg border text-[11px] font-semibold transition-all ${
+                                                midwayIntervalMinutes === mins && enableMidwayCheckIn
+                                                    ? 'bg-amber-500/15 border-amber-500/70 text-content'
+                                                    : midwayIntervalMinutes === mins
+                                                        ? 'bg-amber-500/10 border-amber-500/40 text-content'
                                                         : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/40'
-                                                }`}
-                                            >
-                                                每 {mins} 分
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400">自訂關切間隔：</span>
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            max={60}
-                                            value={midwayIntervalMinutes}
-                                            onChange={(e) => savePreferredMidwayMinutes(Number(e.target.value) || 1)}
-                                            className="w-20 bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-0.5 text-xs font-mono text-content focus:outline-none focus:border-amber-500"
-                                        />
-                                        <span className="text-[11px] text-zinc-500">分鐘（1～60）</span>
-                                    </div>
-                                    {midwayIntervalMinutes >= targetMinutes && (
-                                        <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
-                                            💡 目前關切間隔（{midwayIntervalMinutes} 分）已大於或等於總看火時間（{targetMinutes} 分），建議調小於 {targetMinutes} 分才會中途提前提醒喔
-                                        </p>
-                                    )}
+                                            }`}
+                                        >
+                                            每 {mins} 分
+                                        </button>
+                                    ))}
                                 </div>
-                            )}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[11px] text-zinc-600 dark:text-zinc-400">自訂關切間隔：</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={60}
+                                        value={midwayIntervalMinutes}
+                                        onChange={(e) => {
+                                            savePreferredMidwayMinutes(Number(e.target.value) || 1);
+                                            setEnableMidwayCheckIn(true);
+                                        }}
+                                        className="w-20 bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-0.5 text-xs font-mono text-content focus:outline-none focus:border-amber-500"
+                                    />
+                                    <span className="text-[11px] text-zinc-500">分鐘（1～60）</span>
+                                </div>
+                                {enableMidwayCheckIn && midwayIntervalMinutes >= targetMinutes && (
+                                    <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                                        💡 目前關切間隔（{midwayIntervalMinutes} 分）已大於或等於總看火時間（{targetMinutes} 分），建議調小於 {targetMinutes} 分才會中途提前提醒喔
+                                    </p>
+                                )}
+                            </div>
                         </div>
 
                         <label className={`flex items-start justify-between gap-3 p-3 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 ${voiceSupported ? 'cursor-pointer' : 'opacity-65 cursor-not-allowed'}`}>
@@ -1262,13 +1269,13 @@ const CookingGuardView: React.FC = () => {
                 </p>
             </div>
 
-            {/* Emergency Full-Screen Bright Alert Modal (automatically hides Dim Overlay) */}
-            {alarmReason && (
+            {/* Emergency Full-Screen Bright Alert Modal (rendered at document.body so it covers all panels cleanly) */}
+            {alarmReason && typeof document !== 'undefined' && createPortal(
                 <div
                     role="alertdialog"
                     aria-modal="true"
                     aria-label="緊急關火提醒"
-                    className="fixed inset-0 z-[600] bg-red-950/95 backdrop-blur-md flex items-center justify-center p-5 animate-fade-in"
+                    className="fixed inset-0 z-[1000] bg-red-950/95 backdrop-blur-md flex items-center justify-center p-5 animate-fade-in"
                 >
                     <div className="w-full max-w-md bg-zinc-950 border-2 border-red-500 rounded-3xl p-6 text-center space-y-5 shadow-[0_0_50px_rgba(239,68,68,0.55)]">
                         <div className="w-20 h-20 mx-auto rounded-full bg-red-500/20 border-2 border-red-500 flex items-center justify-center text-4xl animate-bounce">
@@ -1308,7 +1315,8 @@ const CookingGuardView: React.FC = () => {
                             </button>
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
 
             {/* Auto OLED Dim Overlay while Guard is Running (auto-lifts immediately if alarm fires) */}

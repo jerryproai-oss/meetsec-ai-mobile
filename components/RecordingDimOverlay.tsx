@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface RecordingDimOverlayProps {
     /** Whether recording/live capture is actively running */
@@ -104,7 +105,7 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
         setIsDimmed(false);
     };
 
-    return (
+    const overlayNode = (
         <div
             role="button"
             tabIndex={0}
@@ -115,11 +116,11 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
                     handleWake(e);
                 }
             }}
-            className="fixed inset-0 z-[500] bg-black/95 flex flex-col items-center justify-center px-6 text-center select-none cursor-pointer animate-fade-in"
+            className="fixed inset-0 z-[999] bg-black/95 flex flex-col items-center justify-center px-6 text-center select-none cursor-pointer animate-fade-in"
             style={{ backgroundColor: 'rgba(0, 0, 0, 0.96)' }}
         >
-            <div className="space-y-4 opacity-55">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-zinc-800 bg-zinc-950/80">
+            <div className="w-full max-w-md mx-auto flex flex-col items-center text-center space-y-4 opacity-60">
+                <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full border border-zinc-800 bg-zinc-950/80">
                     <span className="w-2 h-2 rounded-full bg-red-700 animate-pulse" />
                     <span className="text-xs font-medium text-zinc-400 tracking-wide">{statusLabel}</span>
                 </div>
@@ -135,6 +136,8 @@ const RecordingDimOverlay: React.FC<RecordingDimOverlayProps> = ({
             </div>
         </div>
     );
+
+    return typeof document !== 'undefined' ? createPortal(overlayNode, document.body) : overlayNode;
 };
 
 export default RecordingDimOverlay;
