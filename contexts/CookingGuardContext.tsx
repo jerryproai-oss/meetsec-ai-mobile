@@ -13,7 +13,8 @@ import { playThsrDepartureChime } from '../utils/thsrChime';
 import RecordingDimOverlay from '../components/RecordingDimOverlay';
 
 const COOKING_DEFAULT_MINS_KEY = 'meetsec_cooking_default_mins_v1';
-const COOKING_MIDWAY_MINS_KEY = 'meetsec_cooking_midway_mins_v1';
+const COOKING_MIDWAY_ENABLED_KEY = 'meetsec_cooking_midway_enabled_v1';
+const COOKING_MIDWAY_MINS_KEY = 'meetsec_cooking_midway_mins_v2';
 const COOKING_DISTANCE_METERS_KEY = 'meetsec_cooking_distance_m_v1';
 const COOKING_VOICE_DISMISS_KEY = 'meetsec_cooking_voice_dismiss_v1';
 const MAX_INITIAL_ACCURACY_METERS = 85;
@@ -90,6 +91,16 @@ const getSpeechRecognitionConstructor = (): (new () => any) | null => {
 const loadPreferredVoiceDismiss = (): boolean => {
     try {
         const raw = localStorage.getItem(COOKING_VOICE_DISMISS_KEY);
+        if (raw === 'false') return false;
+    } catch {
+        // Ignore storage error
+    }
+    return true;
+};
+
+const loadPreferredMidwayEnabled = (): boolean => {
+    try {
+        const raw = localStorage.getItem(COOKING_MIDWAY_ENABLED_KEY);
         if (raw === 'false') return false;
     } catch {
         // Ignore storage error
@@ -484,9 +495,9 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     );
     const [enableMovementGuard, setEnableMovementGuard] = useState<boolean>(true);
     const [movementDistanceMeters, setMovementDistanceMeters] = useState<MovementSensitivityMeters>(() => loadPreferredDistance());
-    const [enableMidwayCheckIn, setEnableMidwayCheckIn] = useState<boolean>(false);
+    const [enableMidwayCheckIn, setEnableMidwayCheckInState] = useState<boolean>(() => loadPreferredMidwayEnabled());
     const [midwayIntervalMinutes, setMidwayIntervalMinutes] = useState<number>(() =>
-        loadClampedNumber(COOKING_MIDWAY_MINS_KEY, 10, 1, 60)
+        loadClampedNumber(COOKING_MIDWAY_MINS_KEY, 1, 1, 60)
     );
     const [voiceSupported] = useState<boolean>(() => getSpeechRecognitionConstructor() !== null);
     const [enableVoiceDismiss, setEnableVoiceDismiss] = useState<boolean>(
@@ -552,6 +563,15 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const savePreferredMinutes = (mins: number) => {
         setTargetMinutes(saveClampedNumber(COOKING_DEFAULT_MINS_KEY, mins, 1, 180));
     };
+
+    const setEnableMidwayCheckIn = useCallback((enabled: boolean) => {
+        setEnableMidwayCheckInState(enabled);
+        try {
+            localStorage.setItem(COOKING_MIDWAY_ENABLED_KEY, String(enabled));
+        } catch {
+            // Ignore
+        }
+    }, []);
 
     const savePreferredMidwayMinutes = (mins: number) => {
         setMidwayIntervalMinutes(saveClampedNumber(COOKING_MIDWAY_MINS_KEY, mins, 1, 60));

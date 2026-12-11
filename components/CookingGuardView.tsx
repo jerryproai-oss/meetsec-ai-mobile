@@ -269,7 +269,7 @@ const CookingGuardView: React.FC = () => {
 
                                 <div className={`space-y-1.5 transition-opacity ${enableMidwayCheckIn ? 'opacity-100' : 'opacity-65'}`}>
                                     <div className="grid grid-cols-5 gap-1">
-                                        {[2, 3, 5, 10, 15].map((mins) => (
+                                        {[1, 2, 3, 5, 10].map((mins) => (
                                             <button
                                                 key={mins}
                                                 type="button"
