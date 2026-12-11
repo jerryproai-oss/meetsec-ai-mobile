@@ -7,6 +7,7 @@ import {
     useCookingGuard,
 } from '../contexts/CookingGuardContext';
 import { findVoiceOption } from '../utils/voices';
+import { loadFamilyMemory } from '../utils/familyMemory';
 import VoicePickerGrid from './VoicePickerGrid';
 
 const CookingGuardView: React.FC = () => {
@@ -32,6 +33,8 @@ const CookingGuardView: React.FC = () => {
         selectedVoiceName,
         effectiveVoiceName,
         saveSelectedVoiceName,
+        callerName,
+        saveCallerName,
         isRunning,
         remainingSeconds,
         elapsedSeconds,
@@ -54,6 +57,7 @@ const CookingGuardView: React.FC = () => {
     const activeVoiceText = activeVoiceOption
         ? `${activeVoiceOption.label}（${activeVoiceOption.gender}・${activeVoiceOption.style}）`
         : effectiveVoiceName;
+    const xiaoJiaRenNickname = loadFamilyMemory().userNickname?.trim() || '';
     const totalPlannedSeconds = Math.max(60, targetMinutes * 60);
     const progressPercent = isRunning
         ? Math.min(100, Math.max(0, Math.round((remainingSeconds / totalPlannedSeconds) * 100)))
@@ -179,6 +183,48 @@ const CookingGuardView: React.FC = () => {
                                 >
                                     更換人聲 (30款) ▾
                                 </button>
+                            </div>
+
+                            {/* Custom Caller Name Selector */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800/80">
+                                <div className="min-w-0 flex items-center gap-1.5 flex-1">
+                                    <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400 shrink-0">👤 提醒稱呼</span>
+                                    <input
+                                        type="text"
+                                        maxLength={16}
+                                        value={callerName === null ? '' : callerName}
+                                        onChange={(e) => saveCallerName(e.target.value)}
+                                        placeholder={xiaoJiaRenNickname ? `預設跟隨：${xiaoJiaRenNickname}` : '輸入稱呼 (如 媽媽、老婆)'}
+                                        aria-label="看火守護提醒稱呼"
+                                        className="min-w-0 flex-1 max-w-[170px] bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-1 text-xs text-content placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                                    />
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => saveCallerName('')}
+                                        title="語音開頭不加任何稱呼，直接播報提醒"
+                                        className={`px-2 py-1 rounded-md text-[11px] border transition-colors ${
+                                            callerName === ''
+                                                ? 'bg-amber-500/15 border-amber-500/70 text-amber-800 dark:text-amber-200 font-semibold'
+                                                : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/40'
+                                        }`}
+                                    >
+                                        不稱呼
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => saveCallerName(null)}
+                                        title="改回跟隨「小家人」記憶中的使用者暱稱"
+                                        className={`px-2 py-1 rounded-md text-[11px] border transition-colors ${
+                                            callerName === null
+                                                ? 'bg-amber-500/15 border-amber-500/70 text-amber-800 dark:text-amber-200 font-semibold'
+                                                : 'bg-background border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/40'
+                                        }`}
+                                    >
+                                        跟隨小家人
+                                    </button>
+                                </div>
                             </div>
 
                             {/* OLED Auto-Dim Selector */}

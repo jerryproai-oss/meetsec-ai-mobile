@@ -17,6 +17,7 @@ const COOKING_MIDWAY_ENABLED_KEY = 'meetsec_cooking_midway_enabled_v1';
 const COOKING_MIDWAY_MINS_KEY = 'meetsec_cooking_midway_mins_v2';
 const COOKING_DISTANCE_METERS_KEY = 'meetsec_cooking_distance_m_v1';
 const COOKING_VOICE_DISMISS_KEY = 'meetsec_cooking_voice_dismiss_v1';
+const COOKING_CALLER_NAME_KEY = 'meetsec_cooking_caller_name_v1';
 const MAX_INITIAL_ACCURACY_METERS = 85;
 
 export type CookTaskPreset = {
@@ -106,6 +107,27 @@ const loadPreferredMidwayEnabled = (): boolean => {
         // Ignore storage error
     }
     return true;
+};
+
+const loadCookingCallerName = (): string | null => {
+    try {
+        const raw = localStorage.getItem(COOKING_CALLER_NAME_KEY);
+        return raw === null ? null : raw;
+    } catch {
+        return null;
+    }
+};
+
+const saveCookingCallerNameStorage = (name: string | null): void => {
+    try {
+        if (name === null) {
+            localStorage.removeItem(COOKING_CALLER_NAME_KEY);
+        } else {
+            localStorage.setItem(COOKING_CALLER_NAME_KEY, name);
+        }
+    } catch {
+        // Ignore storage error
+    }
 };
 
 const isAiAlarmEcho = (rawTranscript: string): boolean => {
@@ -455,6 +477,9 @@ interface CookingGuardContextValue {
     selectedVoiceName: string;
     effectiveVoiceName: string;
     saveSelectedVoiceName: (voiceName: string) => void;
+    callerName: string | null;
+    effectiveCallerName: string;
+    saveCallerName: (name: string | null) => void;
     isRunning: boolean;
     remainingSeconds: number;
     elapsedSeconds: number;
@@ -504,6 +529,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
         () => loadPreferredVoiceDismiss() && getSpeechRecognitionConstructor() !== null
     );
     const [selectedVoiceName, setSelectedVoiceName] = useState<string>(() => loadCookingGuardVoice());
+    const [callerName, setCallerName] = useState<string | null>(() => loadCookingCallerName());
 
     const [isRunning, setIsRunning] = useState(false);
     const [remainingSeconds, setRemainingSeconds] = useState(0);
@@ -524,10 +550,12 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const isExternalMicBusyRef = useRef(isExternalMicBusy);
     const alarmReasonRef = useRef<AlarmReason>(null);
     const selectedVoiceNameRef = useRef(selectedVoiceName);
+    const callerNameRef = useRef<string | null>(callerName);
     isRunningRef.current = isRunning;
     enableVoiceDismissRef.current = enableVoiceDismiss;
     alarmReasonRef.current = alarmReason;
     selectedVoiceNameRef.current = selectedVoiceName;
+    callerNameRef.current = callerName;
 
     const startedAtRef = useRef<number>(0);
     const endAtRef = useRef<number>(0);
@@ -593,6 +621,22 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
 
     const effectiveVoiceName = selectedVoiceName || loadXiaoJiaRenVoiceConfig().voiceName;
+    const effectiveCallerName = (
+        callerName === null ? (loadFamilyMemory().userNickname || '') : callerName
+    ).trim();
+
+    const saveCallerName = (name: string | null) => {
+        setCallerName(name);
+        saveCookingCallerNameStorage(name);
+        setPreviewVoiceNotice('');
+    };
+
+    const resolveGreetingPrefix = (): string => {
+        const activeName = callerNameRef.current === null
+            ? (loadFamilyMemory().userNickname?.trim() || '')
+            : callerNameRef.current.trim();
+        return activeName ? `${activeName}，` : '';
+    };
 
     const savePreferredVoiceDismiss = (enabled: boolean) => {
         setEnableVoiceDismiss(enabled);
@@ -998,10 +1042,10 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
     ) => {
         const epoch = ++preloadEpochRef.current;
         const voiceCfg = loadXiaoJiaRenVoiceConfig();
-        const voiceOption = findVoiceOption(voiceCfg.voiceName);
-        const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : voiceCfg.voiceName;
-        const nickname = loadFamilyMemory().userNickname?.trim();
-        const greeting = nickname ? `${nickname}，` : '';
+        const activeVoiceName = selectedVoiceNameRef.current || voiceCfg.voiceName;
+        const voiceOption = findVoiceOption(activeVoiceName);
+        const voiceLabel = voiceOption ? `${voiceOption.label}・${voiceOption.style}` : activeVoiceName;
+        const greeting = resolveGreetingPrefix();
 
         setVoiceStatusText(`⏳ 正在連接「小家人 (${voiceLabel})」真人語音中...`);
 
@@ -1099,8 +1143,7 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
             return;
         }
 
-        const nickname = loadFamilyMemory().userNickname?.trim();
-        const greeting = nickname ? `${nickname}，` : '';
+        const greeting = resolveGreetingPrefix();
         const previewText = `${greeting}哈囉！我是小家人，廚房看火交給我幫你一起留意，時間到我會用這個聲音溫柔叫你喔！`;
 
         try {
@@ -1567,6 +1610,9 @@ export const CookingGuardProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 selectedVoiceName,
                 effectiveVoiceName,
                 saveSelectedVoiceName,
+                callerName,
+                effectiveCallerName,
+                saveCallerName,
                 isRunning,
                 remainingSeconds,
                 elapsedSeconds,
