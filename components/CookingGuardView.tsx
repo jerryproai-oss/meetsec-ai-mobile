@@ -64,7 +64,7 @@ const CookingGuardView: React.FC = () => {
         : 100;
 
     return (
-        <div className="flex flex-col justify-between h-full min-h-0 w-full max-w-5xl px-4 sm:px-6 mx-auto py-3 sm:py-4 gap-2.5 overflow-y-auto md:overflow-hidden animate-fade-in custom-scrollbar">
+        <div className="flex flex-col h-full min-h-0 w-full max-w-5xl px-4 sm:px-6 mx-auto pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:py-4 gap-3 md:gap-2.5 overflow-y-auto md:overflow-hidden md:justify-between animate-fade-in custom-scrollbar">
             {/* Compact Header Bar */}
             <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800/70">
                 <div className="flex items-center gap-2">
@@ -89,11 +89,11 @@ const CookingGuardView: React.FC = () => {
 
             {/* Main Content */}
             {!isRunning ? (
-                <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
+                <div className="shrink-0 md:shrink md:flex-1 md:min-h-0 flex flex-col gap-3 md:justify-between md:gap-2.5">
                     {/* Two-Column Balanced Cockpit on Tablet/Desktop */}
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
                         {/* Left Column: Cooking Preset + Timer + OLED Auto-dim */}
-                        <div className="md:col-span-6 bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 sm:p-4 shadow-lg flex flex-col justify-between gap-3">
+                        <div className="md:col-span-6 bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 sm:p-4 shadow-lg flex flex-col gap-3 md:justify-between">
                             {/* Task Type (2x2 clean grid) */}
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 block">
@@ -194,9 +194,9 @@ const CookingGuardView: React.FC = () => {
                                         maxLength={16}
                                         value={callerName === null ? '' : callerName}
                                         onChange={(e) => saveCallerName(e.target.value)}
-                                        placeholder={xiaoJiaRenNickname ? `預設跟隨：${xiaoJiaRenNickname}` : '輸入稱呼 (如 媽媽、老婆)'}
+                                        placeholder={xiaoJiaRenNickname ? `跟隨：${xiaoJiaRenNickname}` : '自訂稱呼 (例: 媽媽)'}
                                         aria-label="看火守護提醒稱呼"
-                                        className="min-w-0 flex-1 max-w-[170px] bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-1 text-xs text-content placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                                        className="min-w-0 flex-1 max-w-[165px] bg-background dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-1 text-xs text-content placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
                                     />
                                 </div>
                                 <div className="flex items-center gap-1 shrink-0">
@@ -250,7 +250,7 @@ const CookingGuardView: React.FC = () => {
                         </div>
 
                         {/* Right Column: Safety Features (GPS Movement, Midway Check-In, Voice Dismiss) */}
-                        <div className="md:col-span-6 bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 sm:p-4 shadow-lg flex flex-col justify-between gap-2.5">
+                        <div className="md:col-span-6 bg-surface/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 sm:p-4 shadow-lg flex flex-col gap-2.5 md:justify-between">
                             {/* GPS Movement Guard */}
                             <div className="p-2.5 rounded-xl bg-background/70 border border-zinc-200 dark:border-zinc-800 space-y-2">
                                 <label className="flex items-start justify-between gap-2.5 cursor-pointer">
@@ -411,8 +411,8 @@ const CookingGuardView: React.FC = () => {
                     </div>
                 </div>
             ) : (
-                /* Running Guard Panel (Centered Zero-Scroll View) */
-                <div className="flex-1 min-h-0 flex items-center justify-center">
+                /* Running Guard Panel (Centered View) */
+                <div className="shrink-0 md:shrink my-auto w-full flex items-center justify-center py-2">
                     <div className="w-full max-w-2xl bg-surface/95 border border-amber-500/45 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 animate-fade-in-up">
                         <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/15 border border-red-500/40 text-red-700 dark:text-red-300 text-xs font-semibold">

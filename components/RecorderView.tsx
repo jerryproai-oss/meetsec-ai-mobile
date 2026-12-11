@@ -191,7 +191,7 @@ const RecorderTab: React.FC = () => {
     };
 
     return (
-        <div className="flex flex-col items-center justify-start pt-8 sm:pt-12 h-full w-full max-w-5xl px-4 sm:px-6 mx-auto animate-fade-in pb-10">
+        <div className="flex flex-col items-center justify-start pt-8 sm:pt-12 min-h-full w-full max-w-5xl px-4 sm:px-6 mx-auto animate-fade-in pb-10">
             {/* Visualizer Area */}
             <div className="relative w-full max-w-4xl h-32 bg-surface/90 rounded-2xl border border-zinc-200 dark:border-zinc-800 mb-6 overflow-hidden flex items-center justify-center shadow-inner">
                 <canvas ref={canvasRef} width={600} height={128} className="w-full h-full opacity-80" />
