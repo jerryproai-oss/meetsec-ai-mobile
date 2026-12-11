@@ -9,6 +9,7 @@ import {
 import { findVoiceOption } from '../utils/voices';
 import { loadFamilyMemory } from '../utils/familyMemory';
 import VoicePickerGrid from './VoicePickerGrid';
+import GasStoveFlame from './GasStoveFlame';
 
 const CookingGuardView: React.FC = () => {
     const { settings, updateSettings } = useApp();
@@ -424,8 +425,9 @@ const CookingGuardView: React.FC = () => {
                             </span>
                         </div>
 
-                        {/* Giant Countdown */}
-                        <div className="text-center py-2 space-y-2">
+                        {/* Gas Stove Animation + Giant Countdown */}
+                        <div className="flex flex-col items-center text-center py-1 space-y-2">
+                            <GasStoveFlame size="compact" />
                             <p className="text-xs text-zinc-500 dark:text-zinc-400">距離提醒倒數</p>
                             <div className="text-5xl sm:text-6xl font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums tracking-wider">
                                 {formatCountdown(remainingSeconds)}
