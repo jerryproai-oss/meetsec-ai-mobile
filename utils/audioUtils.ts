@@ -328,7 +328,7 @@ export async function convertAudioFast(
     muxer = new Mp4Muxer.Muxer({
       target: new Mp4Muxer.ArrayBufferTarget(),
       audio: {
-        codec: 'mp4a.40.2', // AAC LC
+        codec: 'aac', // AAC LC
         numberOfChannels,
         sampleRate
       },

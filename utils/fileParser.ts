@@ -8,7 +8,7 @@ import { Buffer as NodeBuffer } from 'buffer';
 
 // Initialize PDF Worker
 // Use cdnjs for the worker as it is generally more stable for worker loading than esm.sh in some contexts
-const pdfJs = pdfjsLib.default || pdfjsLib;
+const pdfJs: any = (pdfjsLib as any).default || pdfjsLib;
 
 if (typeof window !== 'undefined') {
     // Explicitly set the worker source to match the version imported

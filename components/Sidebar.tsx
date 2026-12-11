@@ -7,6 +7,7 @@ import { testGeminiAllKeysConnection } from '../services/geminiLive';
 import { testOpenRouterConnection, testCustomConnection } from '../services/analysisService';
 import { testGeminiLiveConnection, parseApiKeys } from '../utils/liveHelpers';
 import { KnowledgeProfile, ProfileDocument, ThemePreset, LLMProvider, AppSettings } from '../types';
+import { getActiveMicOwners } from '../utils/micCoordinator';
 
 import UserManual from './UserManual';
 
@@ -187,10 +188,16 @@ const Sidebar: React.FC = () => {
                 return;
             }
             try {
-                const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                tempStream.getTracks().forEach((track) => track.stop());
-                const devices = await navigator.mediaDevices.enumerateDevices();
-                const inputs = devices.filter(d => d.kind === 'audioinput');
+                let devices = await navigator.mediaDevices.enumerateDevices();
+                let inputs = devices.filter(d => d.kind === 'audioinput');
+                const hasLabels = inputs.some(d => Boolean(d.label));
+                // Only probe with getUserMedia when permission labels are still hidden AND no feature holds an active mic lease
+                if (!hasLabels && getActiveMicOwners().length === 0) {
+                    const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    tempStream.getTracks().forEach((track) => track.stop());
+                    devices = await navigator.mediaDevices.enumerateDevices();
+                    inputs = devices.filter(d => d.kind === 'audioinput');
+                }
                 setAudioInputs(inputs);
             } catch (e) {
                 console.error("Error fetching audio devices:", e);
