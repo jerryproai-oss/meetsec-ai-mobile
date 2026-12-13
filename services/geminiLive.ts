@@ -2,6 +2,7 @@ import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, AudioMixer, encodeWAV, downsampleBuffer, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
 import { ConnectionState } from '../types';
 import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
+import { toTaiwanTraditional } from '../utils/zhConvert';
 
 interface GeminiLiveOptions {
   apiKey: string;
@@ -450,16 +451,19 @@ export class GeminiLiveService {
     }
 
 
+    const normalizeLiveText = (raw: string) =>
+      options.recordingLanguage === 'zh-CN' ? raw : toTaiwanTraditional(raw);
+
     if (message.serverContent?.outputTranscription) {
       const text = message.serverContent.outputTranscription.text;
       if (typeof text === 'string' && text.length > 0) {
-        this.currentOutputTranscription += text;
+        this.currentOutputTranscription = normalizeLiveText(this.currentOutputTranscription + text);
         options.onTranscript(this.currentOutputTranscription, 'model', true);
       }
     } else if (message.serverContent?.inputTranscription) {
       const text = message.serverContent.inputTranscription.text;
       if (typeof text === 'string' && text.length > 0) {
-        this.currentInputTranscription += text;
+        this.currentInputTranscription = normalizeLiveText(this.currentInputTranscription + text);
         options.onTranscript(this.currentInputTranscription, 'user', true);
       }
     }

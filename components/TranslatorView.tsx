@@ -11,6 +11,7 @@ import { runWithGeminiFallback } from '../utils/geminiRetry';
 import VoicePickerGrid from './VoicePickerGrid';
 import MicWaveformBar from './MicWaveformBar';
 import { loadTranslatorVoice, saveTranslatorVoice } from '../utils/voices';
+import { formatTextForLanguage } from '../utils/zhConvert';
 
 interface TranslationEntry {
     id: string;
@@ -477,7 +478,7 @@ const TranslatorView: React.FC = () => {
                         id: 'partial-a',
                         speakerOrigin: 'self',
                         badge: '我方辨識中...',
-                        text: partialInput,
+                        text: formatTextForLanguage(partialInput, sourceLang),
                         langCode: sourceLang,
                         isPartial: true,
                     };
@@ -487,7 +488,7 @@ const TranslatorView: React.FC = () => {
                         id: 'partial-b',
                         speakerOrigin: 'self',
                         badge: '即時翻譯中...',
-                        text: partialOutput,
+                        text: formatTextForLanguage(partialOutput, targetLang),
                         langCode: targetLang,
                         isPartial: true,
                     };
@@ -498,7 +499,7 @@ const TranslatorView: React.FC = () => {
                         id: 'partial-b',
                         speakerOrigin: 'other',
                         badge: '對方辨識中...',
-                        text: partialInput,
+                        text: formatTextForLanguage(partialInput, targetLang),
                         langCode: targetLang,
                         isPartial: true,
                     };
@@ -508,7 +509,7 @@ const TranslatorView: React.FC = () => {
                         id: 'partial-a',
                         speakerOrigin: 'other',
                         badge: '即時翻回中...',
-                        text: partialOutput,
+                        text: formatTextForLanguage(partialOutput, sourceLang),
                         langCode: sourceLang,
                         isPartial: true,
                     };
@@ -837,10 +838,13 @@ const TranslatorView: React.FC = () => {
                     ? inferLangPairOrder(inputText, sourceLangRef.current, targetLangRef.current)
                     : { sourceCode: sourceLangRef.current, targetCode: targetLangRef.current };
 
+                const normalizedInput = inputText ? formatTextForLanguage(inputText, pair.sourceCode) : '...';
+                const normalizedOutput = outputText ? formatTextForLanguage(outputText, pair.targetCode) : '(翻譯中...)';
+
                 const entry: TranslationEntry = {
                     id: Date.now().toString(),
-                    source: inputText || '...',
-                    translated: outputText || '(翻譯中...)',
+                    source: normalizedInput,
+                    translated: normalizedOutput,
                     sourceLang: getLanguageName(pair.sourceCode),
                     targetLang: getLanguageName(pair.targetCode),
                     sourceLangCode: pair.sourceCode,
@@ -994,10 +998,13 @@ const TranslatorView: React.FC = () => {
             translated = err?.message || '暫時無法翻譯，請稍後再試。';
         }
 
+        const normalizedSource = formatTextForLanguage(text, resolvedPair.sourceCode);
+        const normalizedTranslated = success ? formatTextForLanguage(translated, resolvedPair.targetCode) : translated;
+
         const entry: TranslationEntry = {
             id: Date.now().toString(),
-            source: text,
-            translated,
+            source: normalizedSource,
+            translated: normalizedTranslated,
             sourceLang: srcName,
             targetLang: tgtName,
             sourceLangCode: resolvedPair.sourceCode,
@@ -1404,7 +1411,14 @@ const TranslatorView: React.FC = () => {
                                                 {isBidirectional ? `${getLanguageName(sourceLang)} / ${getLanguageName(targetLang)} (自動辨識中...)` : `${getLanguageName(sourceLang)} (辨識中...)`}
                                             </span>
                                         </div>
-                                        <p className={`text-content italic ${fontSizeClass}`}>{partialInput}</p>
+                                        <p className={`text-content italic ${fontSizeClass}`}>
+                                            {formatTextForLanguage(
+                                                partialInput,
+                                                isBidirectional
+                                                    ? inferLangPairOrder(partialInput, sourceLang, targetLang).sourceCode
+                                                    : sourceLang
+                                            )}
+                                        </p>
                                     </div>
                                 )}
                                 {partialOutput && (
@@ -1419,7 +1433,14 @@ const TranslatorView: React.FC = () => {
                                                 {isBidirectional ? `${getLanguageName(sourceLang)} ⇄ ${getLanguageName(targetLang)} (雙向翻譯中...)` : `${getLanguageName(targetLang)} (翻譯中...)`}
                                             </span>
                                         </div>
-                                        <p className={`text-emerald-950 dark:text-emerald-100 font-medium italic ${fontSizeClass}`}>{partialOutput}</p>
+                                        <p className={`text-emerald-950 dark:text-emerald-100 font-medium italic ${fontSizeClass}`}>
+                                            {formatTextForLanguage(
+                                                partialOutput,
+                                                isBidirectional
+                                                    ? inferLangPairOrder(partialOutput, targetLang, sourceLang).sourceCode
+                                                    : targetLang
+                                            )}
+                                        </p>
                                     </div>
                                 )}
                             </div>

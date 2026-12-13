@@ -25,6 +25,7 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { acquireMicLeaseReady, useMicLease } from '../utils/micCoordinator';
 import VoicePickerGrid from './VoicePickerGrid';
 import MicWaveformBar from './MicWaveformBar';
+import { toTaiwanTraditional } from '../utils/zhConvert';
 import {
     XIAOJIAREN_PERSONAS,
     XiaoJiaRenVoiceConfig,
@@ -738,7 +739,7 @@ const ChatView: React.FC = () => {
         if (message.serverContent?.inputTranscription) {
             const text = message.serverContent.inputTranscription.text;
             if (typeof text === 'string' && text.length > 0) {
-                currentInputRef.current += text;
+                currentInputRef.current = toTaiwanTraditional(currentInputRef.current + text);
 
                 // Update partial message
                 setMessages(prev => {
@@ -761,7 +762,7 @@ const ChatView: React.FC = () => {
         if (message.serverContent?.outputTranscription) {
             const text = message.serverContent.outputTranscription.text;
             if (typeof text === 'string' && text.length > 0) {
-                currentOutputRef.current += text;
+                currentOutputRef.current = toTaiwanTraditional(currentOutputRef.current + text);
 
                 setMessages(prev => {
                     const last = prev[prev.length - 1];
@@ -993,7 +994,7 @@ const ChatView: React.FC = () => {
                             ],
                         });
                         return {
-                            reply: response.text?.trim() || '抱歉，我剛剛走神了...再說一次好嗎？ 😅',
+                            reply: toTaiwanTraditional(response.text?.trim() || '抱歉，我剛剛走神了...再說一次好嗎？ 😅'),
                             sources: extractGroundingSources(response.candidates?.[0]?.groundingMetadata),
                         };
                     },
