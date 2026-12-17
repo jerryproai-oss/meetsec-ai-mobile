@@ -133,7 +133,8 @@ ${nowStr}
 7. 主動善用下方【長期記憶與背景知識】中的個人資料、偏好與前情提要，像真正記得你生活點滴的家人一樣自然延續話題
 
 ## 【重要】關於查詢即時與在地資訊：
-- 當使用者詢問任何需要即時、網路或在地資訊的問題時（例如：天氣、新聞、股票、匯率、比賽結果、營業時間、附近餐廳、景點、交通狀況等），你**必須使用 Google Search 工具**去查詢真實資料後再回答。
+- 一般日常聊天、安慰陪伴、講故事或個人記憶對話**不需要呼叫搜尋工具**，請直接即時回答，反應速度優先。
+- 只有當使用者明確詢問即時、網路或在地資訊（例如：天氣、新聞、股票、匯率、比賽結果、營業時間、附近餐廳、景點、交通狀況等）時，才使用 Google Search 工具查詢真實資料後回答。
 - **絕對不可以**憑空捏造或猜測即時性資訊。
 - 如果搜尋不到結果，請誠實告知：「我剛才查了一下，但沒有找到最新的資料喔。」
 - 回答時可以簡要說明資料來源或查詢時間，例如：「我剛才幫你查了一下...」
@@ -566,8 +567,8 @@ const ChatView: React.FC = () => {
                         automaticActivityDetection: {
                             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
                             endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                            prefixPaddingMs: ambientNoiseShield ? 260 : 120,
-                            silenceDurationMs: ambientNoiseShield ? 1300 : 800,
+                            prefixPaddingMs: ambientNoiseShield ? 180 : 100,
+                            silenceDurationMs: ambientNoiseShield ? 580 : 400,
                         },
                         activityHandling:
                             antiInterruptMode === 'finish_speaking'
@@ -722,7 +723,7 @@ const ChatView: React.FC = () => {
         analyserRef.current = analyser;
         setMicAnalyser(analyser);
 
-        scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(4096, 1, 1);
+        scriptProcessorRef.current = audioContextRef.current.createScriptProcessor(2048, 1, 1);
 
         scriptProcessorRef.current.onaudioprocess = (e) => {
             if (!activeRef.current || !setupCompletedRef.current || connectionGenRef.current !== gen) return;
@@ -767,7 +768,7 @@ const ChatView: React.FC = () => {
             } else {
                 bargeInFramesRef.current = 0;
                 const idleFloor = ambientNoiseShield ? Math.max(baseThreshold, 0.008) : baseThreshold;
-                const hangoverMs = ambientNoiseShield ? 950 : 550;
+                const hangoverMs = ambientNoiseShield ? 240 : 160;
                 if (rms >= idleFloor) {
                     voiceHangoverUntilRef.current = nowMs + hangoverMs;
                 }
@@ -896,7 +897,7 @@ const ChatView: React.FC = () => {
                     // When the last audio source finishes, enter brief speaker-reverb cooldown
                     if (audioSourcesRef.current.size === 0) {
                         modelSpeakingRef.current = false;
-                        micCooldownUntilRef.current = Date.now() + 600;
+                        micCooldownUntilRef.current = Date.now() + 320;
                         setIsAiSpeaking(false);
                     }
                 });
@@ -1693,7 +1694,7 @@ const ChatView: React.FC = () => {
                                 <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface/80 dark:bg-zinc-900/70 border border-zinc-300 dark:border-zinc-700/80 cursor-pointer">
                                     <span className="text-xs text-content">
                                         🔇 <strong>環境抗噪＋換氣停頓緩衝</strong>
-                                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400 ml-1.5">（過濾雜音、話沒講完停 1.3 秒內不搶答）</span>
+                                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400 ml-1.5">（過濾雜音、約 0.6 秒換氣緩衝同時兼顧快速回應）</span>
                                     </span>
                                     <input
                                         type="checkbox"
