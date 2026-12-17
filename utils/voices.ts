@@ -104,6 +104,7 @@ const TRANSLATOR_VOICE_KEY = 'meetsec_translator_voice_v1';
 const COOKING_GUARD_VOICE_KEY = 'meetsec_cooking_guard_voice_v1';
 
 export type AntiInterruptMode = 'finish_speaking' | 'allow_barge_in';
+export type TurnDetectMode = 'auto' | 'manual';
 
 export interface XiaoJiaRenVoiceConfig {
     voiceName: string;
@@ -114,6 +115,8 @@ export interface XiaoJiaRenVoiceConfig {
     antiInterruptMode?: AntiInterruptMode;
     /** Raises ambient noise floor & pause tolerance so user sentences aren't cut off early */
     ambientNoiseShield?: boolean;
+    /** 'auto' uses server VAD; 'manual' disables auto-VAD until user clicks 'Done speaking' for long monologues */
+    turnDetectMode?: TurnDetectMode;
 }
 
 export const DEFAULT_XIAOJIAREN_VOICE_CONFIG: XiaoJiaRenVoiceConfig = {
@@ -123,6 +126,7 @@ export const DEFAULT_XIAOJIAREN_VOICE_CONFIG: XiaoJiaRenVoiceConfig = {
     understandTaigiMix: false,
     antiInterruptMode: 'finish_speaking',
     ambientNoiseShield: true,
+    turnDetectMode: 'auto',
 };
 
 export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
@@ -132,6 +136,8 @@ export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
         const parsed = JSON.parse(raw);
         const antiInterruptMode: AntiInterruptMode =
             parsed.antiInterruptMode === 'allow_barge_in' ? 'allow_barge_in' : 'finish_speaking';
+        const turnDetectMode: TurnDetectMode =
+            parsed.turnDetectMode === 'manual' ? 'manual' : 'auto';
         return {
             voiceName: typeof parsed.voiceName === 'string' && findVoiceOption(parsed.voiceName)
                 ? parsed.voiceName
@@ -143,6 +149,7 @@ export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
             understandTaigiMix: parsed.understandTaigiMix === true,
             antiInterruptMode,
             ambientNoiseShield: parsed.ambientNoiseShield !== false,
+            turnDetectMode,
         };
     } catch {
         return DEFAULT_XIAOJIAREN_VOICE_CONFIG;

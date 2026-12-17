@@ -218,7 +218,13 @@ const ChatView: React.FC = () => {
     const micCooldownUntilRef = useRef(0);
     const bargeInFramesRef = useRef(0);
     const mutedTurnRef = useRef(false);
+    const pendingDecodesRef = useRef(0);
+    const activeTurnDetectModeRef = useRef<'auto' | 'manual'>('auto');
+    const manualActivityActiveRef = useRef(false);
+    const turnCompletedForCurrentReplyRef = useRef(true);
     const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+    const [isWaitingManualReply, setIsWaitingManualReply] = useState(false);
+    const [hasPendingUserSpeech, setHasPendingUserSpeech] = useState(false);
 
     // Transcription accumulation
     const currentInputRef = useRef('');
@@ -551,6 +557,7 @@ const ChatView: React.FC = () => {
                 const activeVoiceCfg = voiceConfigRef.current;
                 const antiInterruptMode = activeVoiceCfg.antiInterruptMode ?? 'finish_speaking';
                 const ambientNoiseShield = activeVoiceCfg.ambientNoiseShield !== false;
+                const requestedTurnMode = activeVoiceCfg.turnDetectMode === 'manual' ? 'manual' : 'auto';
 
                 const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
                 const config: any = {
@@ -563,18 +570,25 @@ const ChatView: React.FC = () => {
                     systemInstruction: buildSystemPrompt(userLocation, 'voice', memoryStore, profiles, recentContextLines, voiceConfig),
                 };
                 if (useRealtimeConfig) {
-                    config.realtimeInputConfig = {
-                        automaticActivityDetection: {
-                            startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-                            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                            prefixPaddingMs: ambientNoiseShield ? 180 : 100,
-                            silenceDurationMs: ambientNoiseShield ? 580 : 400,
-                        },
-                        activityHandling:
-                            antiInterruptMode === 'finish_speaking'
-                                ? ActivityHandling.NO_INTERRUPTION
-                                : ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
-                    };
+                    config.contextWindowCompression = { slidingWindow: {} };
+                    config.realtimeInputConfig =
+                        requestedTurnMode === 'manual'
+                            ? {
+                                automaticActivityDetection: { disabled: true },
+                                activityHandling: ActivityHandling.NO_INTERRUPTION,
+                            }
+                            : {
+                                automaticActivityDetection: {
+                                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+                                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+                                    prefixPaddingMs: ambientNoiseShield ? 180 : 100,
+                                    silenceDurationMs: ambientNoiseShield ? 650 : 450,
+                                },
+                                activityHandling:
+                                    antiInterruptMode === 'finish_speaking'
+                                        ? ActivityHandling.NO_INTERRUPTION
+                                        : ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+                            };
                 }
                 if (useSearchTool) {
                     config.tools = [{ googleSearch: {} }];
@@ -600,7 +614,24 @@ const ChatView: React.FC = () => {
                             if (message.setupComplete && !setupCompletedRef.current) {
                                 setupCompletedRef.current = true;
                                 activeRef.current = true;
+                                activeTurnDetectModeRef.current = useRealtimeConfig ? requestedTurnMode : 'auto';
+                                turnCompletedForCurrentReplyRef.current = true;
+                                manualActivityActiveRef.current = false;
+                                setIsWaitingManualReply(false);
+                                setHasPendingUserSpeech(false);
                                 setConnectionState(ConnectionState.CONNECTED);
+
+                                if (activeTurnDetectModeRef.current === 'manual') {
+                                    void sessionPromise
+                                        .then((sess) => {
+                                            if (connectionGenRef.current === gen && activeRef.current) {
+                                                sess.sendRealtimeInput({ activityStart: {} });
+                                                manualActivityActiveRef.current = true;
+                                            }
+                                        })
+                                        .catch(() => {});
+                                }
+
                                 if (mediaStreamRef.current) {
                                     startAudioStreaming(sessionPromise, mediaStreamRef.current, gen);
                                 }
@@ -655,11 +686,12 @@ const ChatView: React.FC = () => {
                             }
 
                             setConnectionState(ConnectionState.DISCONNECTED);
-                            if (e.code !== 1000 && e.reason) {
+                            if (e.code !== 1000) {
+                                const reasonDetail = e.reason ? `${e.reason} (Code ${e.code})` : `連線逾時或網路中斷 (Code ${e.code})`;
                                 setMessages(prev => [...prev, {
                                     id: Date.now().toString(),
                                     role: 'ai',
-                                    text: `語音連線中斷 (${modelName})：${e.reason} (Code ${e.code})`,
+                                    text: `語音連線已中斷 (${modelName})：${reasonDetail}，請再點擊麥克風繼續對話。`,
                                     timestamp: Date.now()
                                 }]);
                             }
@@ -743,10 +775,28 @@ const ChatView: React.FC = () => {
             const antiInterruptMode = activeVoiceCfg.antiInterruptMode ?? 'finish_speaking';
             const ambientNoiseShield = activeVoiceCfg.ambientNoiseShield !== false;
             const nowMs = Date.now();
+
+            // Watchdog: never allow mic to remain permanently locked if no audio buffer or decode is active
+            if (
+                modelSpeakingRef.current &&
+                audioSourcesRef.current.size === 0 &&
+                pendingDecodesRef.current === 0 &&
+                (!audioContextRef.current || audioContextRef.current.currentTime >= nextStartTimeRef.current + 0.25)
+            ) {
+                modelSpeakingRef.current = false;
+                setIsAiSpeaking(false);
+            }
+
+            const isManualMutedTurn =
+                activeTurnDetectModeRef.current === 'manual' && !manualActivityActiveRef.current;
             const isAiAudioBusy = modelSpeakingRef.current || nowMs < micCooldownUntilRef.current;
 
             let shouldPassVoice = false;
-            if (isAiAudioBusy) {
+            if (isManualMutedTurn) {
+                voiceHangoverUntilRef.current = 0;
+                bargeInFramesRef.current = 0;
+                shouldPassVoice = false;
+            } else if (isAiAudioBusy) {
                 voiceHangoverUntilRef.current = 0;
                 if (antiInterruptMode === 'finish_speaking') {
                     // Shield AI turn & speaker reverb completely until playback + cooldown ends
@@ -792,14 +842,44 @@ const ChatView: React.FC = () => {
         silentSinkRef.current = connectSilentAudioSink(audioContextRef.current, scriptProcessorRef.current);
     }, [settings.noiseThreshold]);
 
+    const rearmManualTurnIfReady = useCallback(() => {
+        if (
+            activeTurnDetectModeRef.current === 'manual' &&
+            activeRef.current &&
+            sessionRef.current &&
+            turnCompletedForCurrentReplyRef.current &&
+            audioSourcesRef.current.size === 0 &&
+            pendingDecodesRef.current === 0 &&
+            !manualActivityActiveRef.current
+        ) {
+            try {
+                sessionRef.current.sendRealtimeInput({ activityStart: {} });
+                manualActivityActiveRef.current = true;
+                setIsWaitingManualReply(false);
+            } catch {
+                // Ignore if session already closed
+            }
+        }
+    }, []);
+
     const handleLiveMessage = useCallback((message: LiveServerMessage) => {
         if (!audioContextRef.current) return;
+
+        if ((message as any).goAway) {
+            setMessages(prev => [...prev, {
+                id: `goaway-${Date.now()}`,
+                role: 'ai',
+                text: '⏳ 本輪語音連線時間將至，若中斷只要再點一下麥克風即可接續對話喔！',
+                timestamp: Date.now(),
+            }]);
+        }
 
         // Input transcription (user speech)
         if (message.serverContent?.inputTranscription) {
             const text = message.serverContent.inputTranscription.text;
             if (typeof text === 'string' && text.length > 0) {
                 currentInputRef.current = toTaiwanTraditional(currentInputRef.current + text);
+                setHasPendingUserSpeech(true);
 
                 // Update partial message
                 setMessages(prev => {
@@ -820,6 +900,9 @@ const ChatView: React.FC = () => {
 
         // Output transcription (AI speech)
         if (message.serverContent?.outputTranscription) {
+            setHasPendingUserSpeech(false);
+            setIsWaitingManualReply(false);
+            turnCompletedForCurrentReplyRef.current = false;
             const text = message.serverContent.outputTranscription.text;
             if (typeof text === 'string' && text.length > 0) {
                 currentOutputRef.current = toTaiwanTraditional(currentOutputRef.current + text);
@@ -858,8 +941,11 @@ const ChatView: React.FC = () => {
         // Turn complete — finalize messages
         if (message.serverContent?.turnComplete) {
             mutedTurnRef.current = false;
+            turnCompletedForCurrentReplyRef.current = true;
+            setHasPendingUserSpeech(false);
+            setIsWaitingManualReply(false);
             // Keep speaking state aligned with remaining queued playback buffers
-            const stillPlaying = audioSourcesRef.current.size > 0;
+            const stillPlaying = audioSourcesRef.current.size > 0 || pendingDecodesRef.current > 0;
             modelSpeakingRef.current = stillPlaying;
             setIsAiSpeaking(stillPlaying);
             setMessages(prev =>
@@ -871,51 +957,70 @@ const ChatView: React.FC = () => {
             );
             currentInputRef.current = '';
             currentOutputRef.current = '';
+            rearmManualTurnIfReady();
         }
 
         // Play audio
         const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
         if (base64Audio && audioContextRef.current && !mutedTurnRef.current) {
+            setHasPendingUserSpeech(false);
+            setIsWaitingManualReply(false);
+            turnCompletedForCurrentReplyRef.current = false;
             const ctx = audioContextRef.current;
             if (ctx.state === 'suspended') {
                 void ctx.resume();
             }
 
-            // Mark model as speaking — activates anti-echo & anti-interruption protection
-            modelSpeakingRef.current = true;
-            setIsAiSpeaking(true);
-
+            pendingDecodesRef.current += 1;
             const audioBytes = base64ToBytes(base64Audio);
-            decodeAudioData(audioBytes, ctx, 24000, 1).then(audioBuffer => {
-                if (!activeRef.current || (ctx.state as AudioContextState) === 'closed') return;
-                const startAt = Math.max(nextStartTimeRef.current, ctx.currentTime);
-                const source = ctx.createBufferSource();
-                source.buffer = audioBuffer;
-                source.connect(ctx.destination);
-                source.addEventListener('ended', () => {
-                    audioSourcesRef.current.delete(source);
-                    // When the last audio source finishes, enter brief speaker-reverb cooldown
-                    if (audioSourcesRef.current.size === 0) {
+            decodeAudioData(audioBytes, ctx, 24000, 1)
+                .then(audioBuffer => {
+                    if (!activeRef.current || (ctx.state as AudioContextState) === 'closed') return;
+                    if (audioBuffer.length === 0 || audioBuffer.duration <= 0) return;
+
+                    modelSpeakingRef.current = true;
+                    setIsAiSpeaking(true);
+                    const startAt = Math.max(nextStartTimeRef.current, ctx.currentTime);
+                    const source = ctx.createBufferSource();
+                    source.buffer = audioBuffer;
+                    source.connect(ctx.destination);
+                    source.addEventListener('ended', () => {
+                        audioSourcesRef.current.delete(source);
+                        if (audioSourcesRef.current.size === 0 && pendingDecodesRef.current === 0) {
+                            modelSpeakingRef.current = false;
+                            micCooldownUntilRef.current = Date.now() + 320;
+                            setIsAiSpeaking(false);
+                            rearmManualTurnIfReady();
+                        }
+                    });
+                    source.start(startAt);
+                    nextStartTimeRef.current = startAt + audioBuffer.duration;
+                    audioSourcesRef.current.add(source);
+                })
+                .catch(() => {})
+                .finally(() => {
+                    pendingDecodesRef.current = Math.max(0, pendingDecodesRef.current - 1);
+                    if (pendingDecodesRef.current === 0 && audioSourcesRef.current.size === 0) {
                         modelSpeakingRef.current = false;
-                        micCooldownUntilRef.current = Date.now() + 320;
                         setIsAiSpeaking(false);
+                        rearmManualTurnIfReady();
                     }
                 });
-                source.start(startAt);
-                nextStartTimeRef.current = startAt + audioBuffer.duration;
-                audioSourcesRef.current.add(source);
-            }).catch(() => {});
         }
 
         // Interrupted — stop audio playback but PRESERVE the content already spoken
         if (message.serverContent?.interrupted) {
             mutedTurnRef.current = false;
+            pendingDecodesRef.current = 0;
+            turnCompletedForCurrentReplyRef.current = true;
             audioSourcesRef.current.forEach(source => { try { source.stop(); } catch {} });
             audioSourcesRef.current.clear();
             nextStartTimeRef.current = 0;
             modelSpeakingRef.current = false;
             micCooldownUntilRef.current = 0;
             setIsAiSpeaking(false);
+            setIsWaitingManualReply(false);
+            rearmManualTurnIfReady();
 
             // Preserve the partial AI message that was already spoken/displayed
             // Instead of removing it, finalize it with a truncation marker
@@ -943,6 +1048,38 @@ const ChatView: React.FC = () => {
                 });
             }
             currentOutputRef.current = '';
+        }
+    }, [rearmManualTurnIfReady]);
+
+    const handleManualFinishSpeaking = useCallback(async () => {
+        if (!activeRef.current || !sessionRef.current) return;
+        voiceHangoverUntilRef.current = 0;
+        bargeInFramesRef.current = 0;
+        setHasPendingUserSpeech(false);
+
+        if (activeTurnDetectModeRef.current === 'manual') {
+            if (!manualActivityActiveRef.current) return;
+            manualActivityActiveRef.current = false;
+            setIsWaitingManualReply(true);
+            try {
+                await sessionRef.current.sendRealtimeInput({ activityEnd: {} });
+            } catch {
+                setIsWaitingManualReply(false);
+            }
+            return;
+        }
+
+        // Auto-VAD nudge when a long speech waits on ambient noise
+        setIsWaitingManualReply(true);
+        try {
+            const silence = createPcmBlob(new Float32Array(1600));
+            sessionRef.current.sendRealtimeInput({ audio: silence });
+            await sessionRef.current.sendClientContent({
+                turns: [{ role: 'user', parts: [{ text: '我剛剛說完了，請直接接著自然回應我上面說的話。' }] }],
+                turnComplete: true,
+            });
+        } catch {
+            setIsWaitingManualReply(false);
         }
     }, []);
 
@@ -973,7 +1110,12 @@ const ChatView: React.FC = () => {
         micCooldownUntilRef.current = 0;
         bargeInFramesRef.current = 0;
         mutedTurnRef.current = false;
+        pendingDecodesRef.current = 0;
+        manualActivityActiveRef.current = false;
+        turnCompletedForCurrentReplyRef.current = true;
         setIsAiSpeaking(false);
+        setIsWaitingManualReply(false);
+        setHasPendingUserSpeech(false);
         micPassingRef.current = false;
         voiceHangoverUntilRef.current = 0;
     }, []);
@@ -1662,6 +1804,36 @@ const ChatView: React.FC = () => {
                             {/* Anti-interruption & Ambient Noise Shield */}
                             <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2">
                                 <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">🗣️ 說話結束偵測（短句快答 vs 長話專講）</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => updateVoiceConfig({ turnDetectMode: 'auto' })}
+                                        className={`px-2.5 py-2 rounded-lg border text-left transition-all ${
+                                            (voiceConfig.turnDetectMode ?? 'auto') === 'auto'
+                                                ? 'bg-purple-500/20 border-purple-500/60 text-purple-900 dark:text-purple-200 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300'
+                                        }`}
+                                    >
+                                        <p className="text-xs">🎙️ 自動聽說完（日常聊天）</p>
+                                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400">講完停頓約 0.7 秒自動回應</p>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => updateVoiceConfig({ turnDetectMode: 'manual' })}
+                                        className={`px-2.5 py-2 rounded-lg border text-left transition-all ${
+                                            voiceConfig.turnDetectMode === 'manual'
+                                                ? 'bg-purple-500/20 border-purple-500/60 text-purple-900 dark:text-purple-200 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300'
+                                        }`}
+                                    >
+                                        <p className="text-xs">✋ 長話專講（手動點說完了）</p>
+                                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400">講再長、邊想邊停都不搶話，按「說完了」才回答</p>
+                                    </button>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 pt-1">
                                     <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">🛡️ 防打斷與抗噪保護</span>
                                     <span className="text-[11px] text-zinc-500 dark:text-zinc-400">講故事／環境吵雜建議開啟</span>
                                 </div>
@@ -1882,32 +2054,48 @@ const ChatView: React.FC = () => {
                     </button>
                 </div>
 
-                {/* Status text */}
-                <div className="flex items-center justify-center gap-2 mb-2 px-4">
+                {/* Status text & Manual Finish-Speaking / Skip Controls */}
+                <div className="flex flex-wrap items-center justify-center gap-2 mb-2 px-4">
                     <p className="text-center text-xs text-zinc-600 dark:text-zinc-400 font-medium">
                         {isConnected
                             ? isAiSpeaking
                                 ? (voiceConfig.antiInterruptMode ?? 'finish_speaking') === 'finish_speaking'
-                                    ? '🔊 小家人說話中（防打斷已開啟，講完自動換你說）'
+                                    ? '🔊 小家人說話中（講完自動換你說）'
                                     : '🔊 小家人說話中（靠近說話可打斷）'
-                                : '正在聆聽...講完一句再停頓即可 🎙️'
+                                : isWaitingManualReply
+                                    ? '🤔 小家人正在整理回應中...'
+                                    : (voiceConfig.turnDetectMode ?? 'auto') === 'manual'
+                                        ? '✋ 長話專講中：想講多久都可以，講完按右邊「我說完了」'
+                                        : '正在聆聽...直接說話即可（講很長沒回可按「我說完了」）🎙️'
                             : isConnecting
                                 ? '正在連線到小家人...'
                                 : '點擊麥克風開始語音對話'}
                     </p>
+                    {isConnected && !isAiSpeaking && !isWaitingManualReply && ((voiceConfig.turnDetectMode ?? 'auto') === 'manual' || hasPendingUserSpeech) && (
+                        <button
+                            type="button"
+                            onClick={() => void handleManualFinishSpeaking()}
+                            className="px-3 py-1 rounded-full bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-sm shrink-0 transition-colors"
+                            title="立即告知小家人你已經說完了，請她馬上回應"
+                        >
+                            ✋ 我說完了・請回應
+                        </button>
+                    )}
                     {isConnected && isAiSpeaking && (
                         <button
                             type="button"
                             onClick={() => {
                                 mutedTurnRef.current = true;
+                                pendingDecodesRef.current = 0;
                                 audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
                                 audioSourcesRef.current.clear();
                                 nextStartTimeRef.current = 0;
                                 modelSpeakingRef.current = false;
                                 micCooldownUntilRef.current = Date.now() + 250;
                                 setIsAiSpeaking(false);
+                                rearmManualTurnIfReady();
                             }}
-                            className="px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 hover:bg-purple-500/20 border border-zinc-300 dark:border-zinc-700 text-[11px] font-medium text-content shrink-0 transition-colors"
+                            className="px-2.5 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 hover:bg-purple-500/20 border border-zinc-300 dark:border-zinc-700 text-[11px] font-medium text-content shrink-0 transition-colors"
                             title="立即停止播放小家人目前聲音"
                         >
                             🔇 略過聲音
