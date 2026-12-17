@@ -103,11 +103,17 @@ const CHAT_VOICE_CONFIG_KEY = 'xiaojiaren_voice_persona_v1';
 const TRANSLATOR_VOICE_KEY = 'meetsec_translator_voice_v1';
 const COOKING_GUARD_VOICE_KEY = 'meetsec_cooking_guard_voice_v1';
 
+export type AntiInterruptMode = 'finish_speaking' | 'allow_barge_in';
+
 export interface XiaoJiaRenVoiceConfig {
     voiceName: string;
     personaId: string;
     customStyleNote: string;
     understandTaigiMix?: boolean;
+    /** 'finish_speaking' prevents room noise or speaker bleed from cutting off XiaoJiaRen mid-story */
+    antiInterruptMode?: AntiInterruptMode;
+    /** Raises ambient noise floor & pause tolerance so user sentences aren't cut off early */
+    ambientNoiseShield?: boolean;
 }
 
 export const DEFAULT_XIAOJIAREN_VOICE_CONFIG: XiaoJiaRenVoiceConfig = {
@@ -115,6 +121,8 @@ export const DEFAULT_XIAOJIAREN_VOICE_CONFIG: XiaoJiaRenVoiceConfig = {
     personaId: 'warm_family',
     customStyleNote: '',
     understandTaigiMix: false,
+    antiInterruptMode: 'finish_speaking',
+    ambientNoiseShield: true,
 };
 
 export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
@@ -122,6 +130,8 @@ export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
         const raw = localStorage.getItem(CHAT_VOICE_CONFIG_KEY);
         if (!raw) return DEFAULT_XIAOJIAREN_VOICE_CONFIG;
         const parsed = JSON.parse(raw);
+        const antiInterruptMode: AntiInterruptMode =
+            parsed.antiInterruptMode === 'allow_barge_in' ? 'allow_barge_in' : 'finish_speaking';
         return {
             voiceName: typeof parsed.voiceName === 'string' && findVoiceOption(parsed.voiceName)
                 ? parsed.voiceName
@@ -131,6 +141,8 @@ export function loadXiaoJiaRenVoiceConfig(): XiaoJiaRenVoiceConfig {
                 : DEFAULT_XIAOJIAREN_VOICE_CONFIG.personaId,
             customStyleNote: typeof parsed.customStyleNote === 'string' ? parsed.customStyleNote : '',
             understandTaigiMix: parsed.understandTaigiMix === true,
+            antiInterruptMode,
+            ambientNoiseShield: parsed.ambientNoiseShield !== false,
         };
     } catch {
         return DEFAULT_XIAOJIAREN_VOICE_CONFIG;

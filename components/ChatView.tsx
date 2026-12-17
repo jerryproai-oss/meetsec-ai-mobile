@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../contexts/AppContext';
-import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
+import { ActivityHandling, EndSensitivity, GoogleGenAI, LiveServerMessage, Modality, StartSensitivity } from '@google/genai';
 import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
 import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 import { UserLocation, TAIWAN_QUICK_LOCATIONS, loadUserLocation, saveUserLocation, detectCurrentLocation, applyManualLocation } from '../utils/locationUtils';
@@ -108,7 +108,7 @@ const buildSystemPrompt = (
 
     const modeSection =
         mode === 'voice'
-            ? `\n## 重要：\n- **第一優先語言規範（繁體中文・台灣）**：本系統將【繁體中文（台灣國語／台灣正體字）】視為唯一第一優先語言。無論語音聽寫辨識（inputAudioTranscription）、即時語音回覆或轉錄文字（outputAudioTranscription），皆須優先以台灣繁體中文理解與輸出，嚴禁把含糊音或氣音誤判為泰語、越南語或輸出簡體中文（除非使用者明確要求切換語言）\n- 你正在跟使用者進行**語音對話**，請用口語化、自然的台灣國語回答\n- 回答請簡短，像正常聊天一樣，不要寫太長的文字\n- 不要使用 markdown 格式（不用 * # 等符號），因為你的回答會直接被朗讀出來`
+            ? `\n## 重要：\n- **第一優先語言規範（繁體中文・台灣）**：本系統將【繁體中文（台灣國語／台灣正體字）】視為唯一第一優先語言。無論語音聽寫辨識（inputAudioTranscription）、即時語音回覆或轉錄文字（outputAudioTranscription），皆須優先以台灣繁體中文理解與輸出，嚴禁把含糊音或氣音誤判為泰語、越南語或輸出簡體中文（除非使用者明確要求切換語言）\n- 你正在跟使用者進行**語音對話**，請用口語化、自然的台灣國語回答\n- 一般日常寒暄或問答請簡潔自然（約 1～3 句）；**但只要對方請你「說一個故事、講故事、講笑話、說明做法／步驟、或詳細介紹」時，務必一口氣把完整故事（起承轉合）或完整內容講完，絕對不可以講一句就自己停住或草率結束！**\n- 不要使用 markdown 格式（不用 * # 等符號），因為你的回答會直接被朗讀出來`
             : `\n## 重要：\n- **第一優先語言規範（繁體中文・台灣）**：本系統所有回覆與內容以【繁體中文（台灣正體字）】與台灣日常用語為第一優先語言；除非使用者明確要求切換成其他語言，否則嚴禁使用簡體中文\n- 你正在跟使用者進行**文字對話**，可使用清楚的條列整理重點（若為查資料結果）\n- 語氣保持像家人般溫暖親切、自然好讀`;
 
     return `你是一位叫做「小家人」的 AI 夥伴。你就像使用者最親近的家人一樣溫暖、真誠。
@@ -139,7 +139,7 @@ ${nowStr}
 - 回答時可以簡要說明資料來源或查詢時間，例如：「我剛才幫你查了一下...」
 ${memorySection}${recentSessionSection}${personaSection}${locationSection}
 ## 回答風格：
-- 簡潔有力，不要長篇大論（除非對方要求詳細解釋）
+- 簡潔有力，不要長篇大論（但若對方明確要求說故事、講笑話或詳細解釋，請務必完整講完再收尾）
 - 適當使用「我覺得」「我認為」表達觀點
 - 偶爾關心對方的狀態：「你今天還好嗎？」「記得休息喔～」${modeSection}`;
 };
@@ -209,8 +209,15 @@ const ChatView: React.FC = () => {
     const nextStartTimeRef = useRef(0);
     const audioSourcesRef = useRef(new Set<AudioBufferSourceNode>());
 
-    // Model speaking state — used to suppress mic during AI playback
+    const voiceConfigRef = useRef<XiaoJiaRenVoiceConfig>(voiceConfig);
+    voiceConfigRef.current = voiceConfig;
+
+    // Model speaking state — used to shield against speaker bleed & accidental interruption
     const modelSpeakingRef = useRef(false);
+    const micCooldownUntilRef = useRef(0);
+    const bargeInFramesRef = useRef(0);
+    const mutedTurnRef = useRef(false);
+    const [isAiSpeaking, setIsAiSpeaking] = useState(false);
 
     // Transcription accumulation
     const currentInputRef = useRef('');
@@ -531,7 +538,7 @@ const ChatView: React.FC = () => {
                 .slice(-8)
                 .map((m) => `${m.role === 'user' ? '使用者' : '小家人'}: ${m.text}`);
 
-            const attemptConnect = async (kIdx: number, mIdx: number, useSearchTool = true) => {
+            const attemptConnect = async (kIdx: number, mIdx: number, useSearchTool = true, useRealtimeConfig = true) => {
                 if (userStoppedRef.current) return;
                 const gen = ++connectionGenRef.current;
                 const apiKey = keys[kIdx];
@@ -539,6 +546,10 @@ const ChatView: React.FC = () => {
                 setupCompletedRef.current = false;
                 activeRef.current = false;
                 setConnectionState(ConnectionState.CONNECTING);
+
+                const activeVoiceCfg = voiceConfigRef.current;
+                const antiInterruptMode = activeVoiceCfg.antiInterruptMode ?? 'finish_speaking';
+                const ambientNoiseShield = activeVoiceCfg.ambientNoiseShield !== false;
 
                 const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
                 const config: any = {
@@ -550,6 +561,20 @@ const ChatView: React.FC = () => {
                     outputAudioTranscription: {},
                     systemInstruction: buildSystemPrompt(userLocation, 'voice', memoryStore, profiles, recentContextLines, voiceConfig),
                 };
+                if (useRealtimeConfig) {
+                    config.realtimeInputConfig = {
+                        automaticActivityDetection: {
+                            startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+                            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                            prefixPaddingMs: ambientNoiseShield ? 260 : 120,
+                            silenceDurationMs: ambientNoiseShield ? 1300 : 800,
+                        },
+                        activityHandling:
+                            antiInterruptMode === 'finish_speaking'
+                                ? ActivityHandling.NO_INTERRUPTION
+                                : ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+                    };
+                }
                 if (useSearchTool) {
                     config.tools = [{ googleSearch: {} }];
                 }
@@ -583,7 +608,7 @@ const ChatView: React.FC = () => {
                         },
                         onclose: (e: CloseEvent) => {
                             if (connectionGenRef.current !== gen) return;
-                            console.warn(`[ChatLive] Closed (${modelName}, search=${useSearchTool}). Code: ${e.code}, Reason: "${e.reason}"`);
+                            console.warn(`[ChatLive] Closed (${modelName}, search=${useSearchTool}, vad=${useRealtimeConfig}). Code: ${e.code}, Reason: "${e.reason}"`);
                             activeRef.current = false;
                             try { sessionRef.current?.close?.(); } catch {}
                             sessionRef.current = null;
@@ -595,19 +620,24 @@ const ChatView: React.FC = () => {
 
                             const configRejected = isAudioConfigUnsupportedError(e.code, e.reason);
                             if (!setupCompletedRef.current || configRejected) {
+                                if (useRealtimeConfig) {
+                                    console.warn(`[ChatLive] Retrying ${modelName} without realtimeInputConfig for compatibility...`);
+                                    void attemptConnect(kIdx, mIdx, useSearchTool, false);
+                                    return;
+                                }
                                 if (mIdx + 1 < candidates.length) {
                                     console.warn(`[ChatLive] Model rejected (${e.reason || e.code}), trying fallback model: ${candidates[mIdx + 1]}`);
-                                    void attemptConnect(kIdx, mIdx + 1, useSearchTool);
+                                    void attemptConnect(kIdx, mIdx + 1, useSearchTool, true);
                                     return;
                                 }
                                 if (useSearchTool) {
                                     console.warn(`[ChatLive] Retrying ${candidates[0]} without googleSearch tool for audio compatibility...`);
-                                    void attemptConnect(kIdx, 0, false);
+                                    void attemptConnect(kIdx, 0, false, true);
                                     return;
                                 }
                                 if (kIdx + 1 < keys.length) {
                                     console.warn(`[ChatLive] Trying next API key...`);
-                                    void attemptConnect(kIdx + 1, 0, true);
+                                    void attemptConnect(kIdx + 1, 0, true, true);
                                     return;
                                 }
                                 const detail = e.reason ? `${e.reason} (Code ${e.code})` : `WebSocket 關閉 (Code ${e.code})`;
@@ -639,7 +669,7 @@ const ChatView: React.FC = () => {
                             if (connectionGenRef.current !== gen) return;
                             const errMsg = err?.message || err?.toString() || 'Unknown error';
                             console.error(`[ChatLive] Error (${modelName}):`, errMsg);
-                            const hasMoreFallbacks = mIdx + 1 < candidates.length || useSearchTool || kIdx + 1 < keys.length;
+                            const hasMoreFallbacks = useRealtimeConfig || mIdx + 1 < candidates.length || useSearchTool || kIdx + 1 < keys.length;
                             if ((!setupCompletedRef.current || isAudioConfigUnsupportedError(undefined, errMsg)) && hasMoreFallbacks) {
                                 return; // Let onclose advance fallback cleanly
                             }
@@ -659,7 +689,7 @@ const ChatView: React.FC = () => {
                 await sessionPromise;
             };
 
-            await attemptConnect(0, 0, true);
+            await attemptConnect(0, 0, true, true);
 
         } catch (error: any) {
             console.error('[ChatLive] Connect failed:', error);
@@ -701,19 +731,48 @@ const ChatView: React.FC = () => {
             const inputSampleRate = audioContextRef.current?.sampleRate || 16000;
             const downsampledData = downsampleBuffer(inputData, inputSampleRate, 16000);
 
-            // Smooth hangover noise gate — gentle lift during AI playback since browser AEC handles echo
+            // Smooth ambient noise shield & anti-echo gate while AI speaks
             let sum = 0;
             for (let i = 0; i < downsampledData.length; i++) {
                 sum += downsampledData[i] * downsampledData[i];
             }
             const rms = Math.sqrt(sum / downsampledData.length);
             const baseThreshold = settings.noiseThreshold ?? 0.002;
-            const threshold = modelSpeakingRef.current ? Math.max(baseThreshold * 2.5, 0.012) : baseThreshold;
+            const activeVoiceCfg = voiceConfigRef.current;
+            const antiInterruptMode = activeVoiceCfg.antiInterruptMode ?? 'finish_speaking';
+            const ambientNoiseShield = activeVoiceCfg.ambientNoiseShield !== false;
             const nowMs = Date.now();
-            if (rms >= threshold) {
-                voiceHangoverUntilRef.current = nowMs + 450;
+            const isAiAudioBusy = modelSpeakingRef.current || nowMs < micCooldownUntilRef.current;
+
+            let shouldPassVoice = false;
+            if (isAiAudioBusy) {
+                voiceHangoverUntilRef.current = 0;
+                if (antiInterruptMode === 'finish_speaking') {
+                    // Shield AI turn & speaker reverb completely until playback + cooldown ends
+                    bargeInFramesRef.current = 0;
+                    shouldPassVoice = false;
+                } else {
+                    // Allow intentional loud close-mic barge-in only after sustained speech (~500ms)
+                    const bargeInThreshold = Math.max(baseThreshold * 8, ambientNoiseShield ? 0.045 : 0.03);
+                    if (rms >= bargeInThreshold) {
+                        bargeInFramesRef.current += 1;
+                    } else {
+                        bargeInFramesRef.current = 0;
+                    }
+                    if (bargeInFramesRef.current >= 2) {
+                        voiceHangoverUntilRef.current = nowMs + 650;
+                        shouldPassVoice = true;
+                    }
+                }
+            } else {
+                bargeInFramesRef.current = 0;
+                const idleFloor = ambientNoiseShield ? Math.max(baseThreshold, 0.008) : baseThreshold;
+                const hangoverMs = ambientNoiseShield ? 950 : 550;
+                if (rms >= idleFloor) {
+                    voiceHangoverUntilRef.current = nowMs + hangoverMs;
+                }
+                shouldPassVoice = rms >= idleFloor || nowMs < voiceHangoverUntilRef.current;
             }
-            const shouldPassVoice = rms >= threshold || nowMs < voiceHangoverUntilRef.current;
             micPassingRef.current = shouldPassVoice;
 
             const processedData = shouldPassVoice
@@ -797,8 +856,11 @@ const ChatView: React.FC = () => {
 
         // Turn complete — finalize messages
         if (message.serverContent?.turnComplete) {
+            mutedTurnRef.current = false;
             // Keep speaking state aligned with remaining queued playback buffers
-            modelSpeakingRef.current = audioSourcesRef.current.size > 0;
+            const stillPlaying = audioSourcesRef.current.size > 0;
+            modelSpeakingRef.current = stillPlaying;
+            setIsAiSpeaking(stillPlaying);
             setMessages(prev =>
                 prev.map((m, idx) =>
                     idx >= prev.length - 2 && m.isPartial
@@ -812,14 +874,15 @@ const ChatView: React.FC = () => {
 
         // Play audio
         const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
-        if (base64Audio && audioContextRef.current) {
+        if (base64Audio && audioContextRef.current && !mutedTurnRef.current) {
             const ctx = audioContextRef.current;
             if (ctx.state === 'suspended') {
                 void ctx.resume();
             }
 
-            // Mark model as speaking — this gently adjusts noise gate
+            // Mark model as speaking — activates anti-echo & anti-interruption protection
             modelSpeakingRef.current = true;
+            setIsAiSpeaking(true);
 
             const audioBytes = base64ToBytes(base64Audio);
             decodeAudioData(audioBytes, ctx, 24000, 1).then(audioBuffer => {
@@ -830,9 +893,11 @@ const ChatView: React.FC = () => {
                 source.connect(ctx.destination);
                 source.addEventListener('ended', () => {
                     audioSourcesRef.current.delete(source);
-                    // When the last audio source finishes, model is no longer speaking
+                    // When the last audio source finishes, enter brief speaker-reverb cooldown
                     if (audioSourcesRef.current.size === 0) {
                         modelSpeakingRef.current = false;
+                        micCooldownUntilRef.current = Date.now() + 600;
+                        setIsAiSpeaking(false);
                     }
                 });
                 source.start(startAt);
@@ -843,10 +908,13 @@ const ChatView: React.FC = () => {
 
         // Interrupted — stop audio playback but PRESERVE the content already spoken
         if (message.serverContent?.interrupted) {
+            mutedTurnRef.current = false;
             audioSourcesRef.current.forEach(source => { try { source.stop(); } catch {} });
             audioSourcesRef.current.clear();
             nextStartTimeRef.current = 0;
             modelSpeakingRef.current = false;
+            micCooldownUntilRef.current = 0;
+            setIsAiSpeaking(false);
 
             // Preserve the partial AI message that was already spoken/displayed
             // Instead of removing it, finalize it with a truncation marker
@@ -901,6 +969,10 @@ const ChatView: React.FC = () => {
         audioContextRef.current = null;
         nextStartTimeRef.current = 0;
         modelSpeakingRef.current = false;
+        micCooldownUntilRef.current = 0;
+        bargeInFramesRef.current = 0;
+        mutedTurnRef.current = false;
+        setIsAiSpeaking(false);
         micPassingRef.current = false;
         voiceHangoverUntilRef.current = 0;
     }, []);
@@ -1585,6 +1657,55 @@ const ChatView: React.FC = () => {
                                     className="w-4 h-4 accent-purple-600 cursor-pointer"
                                 />
                             </label>
+
+                            {/* Anti-interruption & Ambient Noise Shield */}
+                            <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">🛡️ 防打斷與抗噪保護</span>
+                                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">講故事／環境吵雜建議開啟</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => updateVoiceConfig({ antiInterruptMode: 'finish_speaking' })}
+                                        className={`px-2.5 py-2 rounded-lg border text-left transition-all ${
+                                            (voiceConfig.antiInterruptMode ?? 'finish_speaking') === 'finish_speaking'
+                                                ? 'bg-purple-500/20 border-purple-500/60 text-purple-900 dark:text-purple-200 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300'
+                                        }`}
+                                    >
+                                        <p className="text-xs">🛡️ 完整講完模式（推薦）</p>
+                                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400">小家人說話時不聽環境音，故事講完不中斷</p>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => updateVoiceConfig({ antiInterruptMode: 'allow_barge_in' })}
+                                        className={`px-2.5 py-2 rounded-lg border text-left transition-all ${
+                                            voiceConfig.antiInterruptMode === 'allow_barge_in'
+                                                ? 'bg-purple-500/20 border-purple-500/60 text-purple-900 dark:text-purple-200 font-semibold'
+                                                : 'bg-surface dark:bg-zinc-800/50 border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300'
+                                        }`}
+                                    >
+                                        <p className="text-xs">⚡ 隨時可插話模式</p>
+                                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400">靠近麥克風連續大聲說話約 0.5 秒可打斷</p>
+                                    </button>
+                                </div>
+                                <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface/80 dark:bg-zinc-900/70 border border-zinc-300 dark:border-zinc-700/80 cursor-pointer">
+                                    <span className="text-xs text-content">
+                                        🔇 <strong>環境抗噪＋換氣停頓緩衝</strong>
+                                        <span className="text-[11px] text-zinc-600 dark:text-zinc-400 ml-1.5">（過濾雜音、話沒講完停 1.3 秒內不搶答）</span>
+                                    </span>
+                                    <input
+                                        type="checkbox"
+                                        checked={voiceConfig.ambientNoiseShield !== false}
+                                        onChange={(e) => updateVoiceConfig({ ambientNoiseShield: e.target.checked })}
+                                        className="w-4 h-4 accent-purple-600 cursor-pointer"
+                                    />
+                                </label>
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    💡 若對話進行中切換防打斷／抗噪模式，重新按一次下方麥克風重連後即會套用最新伺服器偵測設定。
+                                </p>
+                            </div>
                         </div>
                         <p className="text-xs text-zinc-600 dark:text-zinc-400">✨ 已自動記憶您的語音與角色風格偏好</p>
                     </div>
@@ -1761,9 +1882,37 @@ const ChatView: React.FC = () => {
                 </div>
 
                 {/* Status text */}
-                <p className="text-center text-xs text-zinc-600 dark:text-zinc-400 mb-2 font-medium">
-                    {isConnected ? '正在聆聽...直接說話即可 🎙️' : isConnecting ? '正在連線到小家人...' : '點擊麥克風開始語音對話'}
-                </p>
+                <div className="flex items-center justify-center gap-2 mb-2 px-4">
+                    <p className="text-center text-xs text-zinc-600 dark:text-zinc-400 font-medium">
+                        {isConnected
+                            ? isAiSpeaking
+                                ? (voiceConfig.antiInterruptMode ?? 'finish_speaking') === 'finish_speaking'
+                                    ? '🔊 小家人說話中（防打斷已開啟，講完自動換你說）'
+                                    : '🔊 小家人說話中（靠近說話可打斷）'
+                                : '正在聆聽...講完一句再停頓即可 🎙️'
+                            : isConnecting
+                                ? '正在連線到小家人...'
+                                : '點擊麥克風開始語音對話'}
+                    </p>
+                    {isConnected && isAiSpeaking && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                mutedTurnRef.current = true;
+                                audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
+                                audioSourcesRef.current.clear();
+                                nextStartTimeRef.current = 0;
+                                modelSpeakingRef.current = false;
+                                micCooldownUntilRef.current = Date.now() + 250;
+                                setIsAiSpeaking(false);
+                            }}
+                            className="px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 hover:bg-purple-500/20 border border-zinc-300 dark:border-zinc-700 text-[11px] font-medium text-content shrink-0 transition-colors"
+                            title="立即停止播放小家人目前聲音"
+                        >
+                            🔇 略過聲音
+                        </button>
+                    )}
+                </div>
 
                 {/* Text input — always available */}
                 <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:py-2 md:pb-3">
