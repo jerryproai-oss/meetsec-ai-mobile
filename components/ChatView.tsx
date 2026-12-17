@@ -145,6 +145,12 @@ ${memorySection}${recentSessionSection}${personaSection}${locationSection}
 - 偶爾關心對方的狀態：「你今天還好嗎？」「記得休息喔～」${modeSection}`;
 };
 
+const isMobileAudioEnv = (): boolean => {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod|Android|Mobile/i.test(ua) || (window.matchMedia?.('(pointer: coarse)')?.matches ?? false);
+};
+
 const ChatView: React.FC = () => {
     const { settings, isSidebarOpen, profiles, setViewMode } = useApp();
     const { requestWakeLock, releaseWakeLock } = useWakeLock();
@@ -218,6 +224,8 @@ const ChatView: React.FC = () => {
 
     // Model speaking state — used to shield against speaker bleed & accidental interruption
     const modelSpeakingRef = useRef(false);
+    const isMobileSessionRef = useRef(false);
+    const lastPlaybackExpectedEndWallMsRef = useRef(0);
     const micCooldownUntilRef = useRef(0);
     const bargeInFramesRef = useRef(0);
     const mutedTurnRef = useRef(false);
@@ -265,6 +273,41 @@ const ChatView: React.FC = () => {
         const t = window.setTimeout(() => setMemoryNotice(null), 4500);
         return () => window.clearTimeout(t);
     }, [memoryNotice]);
+
+    // Resume suspended mobile AudioContext(s) when returning from lock/app switch
+    useEffect(() => {
+        const resumeActiveAudio = () => {
+            if (document.visibilityState !== 'visible' || userStoppedRef.current || !activeRef.current) return;
+            const recCtx = audioContextRef.current;
+            const playCtx = playbackContextRef.current;
+            if (recCtx && recCtx.state === 'suspended') {
+                recCtx.resume().catch(() => {});
+            }
+            if (playCtx && playCtx !== recCtx && playCtx.state === 'suspended') {
+                playCtx.resume().catch(() => {});
+            }
+            if (
+                modelSpeakingRef.current &&
+                lastPlaybackExpectedEndWallMsRef.current > 0 &&
+                Date.now() > lastPlaybackExpectedEndWallMsRef.current + 1500
+            ) {
+                audioSourcesRef.current.forEach((s) => { try { s.stop(); } catch {} });
+                audioSourcesRef.current.clear();
+                nextStartTimeRef.current = 0;
+                lastPlaybackExpectedEndWallMsRef.current = 0;
+                modelSpeakingRef.current = false;
+                setIsAiSpeaking(false);
+            }
+        };
+        document.addEventListener('visibilitychange', resumeActiveAudio);
+        window.addEventListener('focus', resumeActiveAudio);
+        window.addEventListener('pageshow', resumeActiveAudio);
+        return () => {
+            document.removeEventListener('visibilitychange', resumeActiveAudio);
+            window.removeEventListener('focus', resumeActiveAudio);
+            window.removeEventListener('pageshow', resumeActiveAudio);
+        };
+    }, []);
 
     // Cleanup on unmount
     useEffect(() => {
@@ -502,54 +545,83 @@ const ChatView: React.FC = () => {
             userStoppedRef.current = false;
             setConnectionState(ConnectionState.CONNECTING);
             setShowSuggestions(false);
-            requestWakeLock();
 
-            // Setup audio once before trying model/key candidates
+            const useSingleMobileCtx = isMobileAudioEnv();
+            isMobileSessionRef.current = useSingleMobileCtx;
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+
+            // Synchronously create & unlock AudioContext(s) inside user gesture stack BEFORE any await
+            // (critical on iOS Safari / Android Chrome where awaits drop playback unlock).
             if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-                audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-            } else if (audioContextRef.current.state === 'suspended') {
-                await audioContextRef.current.resume();
+                audioContextRef.current = new AudioCtx();
             }
             const ctx = audioContextRef.current;
+            if (ctx.state === 'suspended') {
+                void ctx.resume().catch(() => {});
+            }
+
+            let playCtx: AudioContext | null = null;
+            if (useSingleMobileCtx) {
+                // Mobile browsers use one hardware PlayAndRecord audio route; sharing a single
+                // unlocked AudioContext avoids dual-context suspension and playback stalls.
+                playCtx = ctx;
+            } else {
+                playCtx = playbackContextRef.current;
+                if (!playCtx || playCtx.state === 'closed' || playCtx === ctx) {
+                    try {
+                        playCtx = new AudioCtx({ sampleRate: 24000, latencyHint: 'interactive' });
+                    } catch {
+                        try {
+                            playCtx = new AudioCtx();
+                        } catch {
+                            playCtx = ctx;
+                        }
+                    }
+                }
+                if (playCtx.state === 'suspended') {
+                    void playCtx.resume().catch(() => {});
+                }
+            }
+
+            requestWakeLock();
+
+            if (ctx.state === 'suspended') {
+                await ctx.resume().catch(() => {});
+            }
             ctx.onstatechange = () => {
-                if (activeRef.current && ctx.state !== 'running' && ctx.state !== 'closed' && document.visibilityState === 'visible') {
+                if (!userStoppedRef.current && ctx.state !== 'running' && ctx.state !== 'closed' && document.visibilityState === 'visible') {
                     ctx.resume().catch(() => {});
                 }
             };
 
-            // Dedicated 24kHz playback context eliminates 24k->48k chunk-boundary resampling glitches
-            let playCtx = playbackContextRef.current;
-            if (!playCtx || playCtx.state === 'closed') {
-                const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-                try {
-                    playCtx = new AudioCtx({ sampleRate: 24000, latencyHint: 'interactive' });
-                } catch {
-                    try {
-                        playCtx = new AudioCtx();
-                    } catch {
-                        playCtx = ctx;
-                    }
+            if (playCtx && playCtx !== ctx) {
+                if (playCtx.state === 'suspended') {
+                    await playCtx.resume().catch(() => {});
                 }
-            }
-            if (playCtx.state === 'suspended') {
-                await playCtx.resume().catch(() => {});
-            }
-            if (playCtx !== ctx) {
                 playCtx.onstatechange = () => {
-                    if (activeRef.current && playCtx && playCtx.state !== 'running' && playCtx.state !== 'closed' && document.visibilityState === 'visible') {
+                    if (!userStoppedRef.current && playCtx && playCtx.state !== 'running' && playCtx.state !== 'closed' && document.visibilityState === 'visible') {
                         playCtx.resume().catch(() => {});
                     }
                 };
             }
             playbackContextRef.current = playCtx;
-            const gainNode = playCtx.createGain();
+            const gainTarget = playCtx || ctx;
+            const gainNode = gainTarget.createGain();
             gainNode.gain.value = 0.94; // Leave ~0.5dB headroom against 0 dBFS DAC clipping
-            gainNode.connect(playCtx.destination);
+            gainNode.connect(gainTarget.destination);
             playbackGainRef.current = gainNode;
             trailingPcmByteRef.current = null;
+            lastPlaybackExpectedEndWallMsRef.current = 0;
 
             await acquireMicLeaseReady('chat-live');
             const stream = await requestMicrophoneStream(settings.selectedMicrophoneId);
+            // Re-resume contexts right after getUserMedia switches mobile OS route to PlayAndRecord
+            if (ctx.state === 'suspended') {
+                await ctx.resume().catch(() => {});
+            }
+            if (playCtx && playCtx !== ctx && playCtx.state === 'suspended') {
+                await playCtx.resume().catch(() => {});
+            }
             if (userStoppedRef.current) {
                 stream.getTracks().forEach(track => track.stop());
                 cleanupAudio();
@@ -775,6 +847,13 @@ const ChatView: React.FC = () => {
     const startAudioStreaming = useCallback((sessionPromise: Promise<any>, stream: MediaStream, gen: number) => {
         if (!audioContextRef.current) return;
 
+        if (audioContextRef.current.state === 'suspended') {
+            audioContextRef.current.resume().catch(() => {});
+        }
+        if (playbackContextRef.current && playbackContextRef.current.state === 'suspended') {
+            playbackContextRef.current.resume().catch(() => {});
+        }
+
         // Tear down any previous processor before binding a new session
         try { sourceNodeRef.current?.disconnect(); } catch {}
         try { scriptProcessorRef.current?.disconnect(); } catch {}
@@ -808,18 +887,37 @@ const ChatView: React.FC = () => {
             const activeVoiceCfg = voiceConfigRef.current;
             const antiInterruptMode = activeVoiceCfg.antiInterruptMode ?? 'finish_speaking';
             const ambientNoiseShield = activeVoiceCfg.ambientNoiseShield !== false;
+            const isMobileEnv = isMobileSessionRef.current;
             const nowMs = Date.now();
 
-            // Watchdog: never allow mic to remain permanently locked if no audio buffer or decode is active
+            // Watchdog: never allow mic to remain permanently locked if mobile playback context stalled or missed an ended event
             const activePlayCtx = playbackContextRef.current || audioContextRef.current;
-            if (
-                modelSpeakingRef.current &&
-                audioSourcesRef.current.size === 0 &&
-                pendingDecodesRef.current === 0 &&
-                (!activePlayCtx || activePlayCtx.currentTime >= nextStartTimeRef.current + 0.25)
-            ) {
-                modelSpeakingRef.current = false;
-                setIsAiSpeaking(false);
+            if (activePlayCtx && activePlayCtx.state === 'suspended' && document.visibilityState === 'visible') {
+                activePlayCtx.resume().catch(() => {});
+            }
+            if (modelSpeakingRef.current) {
+                const queueEmptyPastScheduled =
+                    audioSourcesRef.current.size === 0 &&
+                    pendingDecodesRef.current === 0 &&
+                    (!activePlayCtx || activePlayCtx.currentTime >= nextStartTimeRef.current + 0.25);
+                const audioClockPassedEnd =
+                    !!activePlayCtx && nextStartTimeRef.current > 0 && activePlayCtx.currentTime >= nextStartTimeRef.current + 0.55;
+                const wallClockStalled =
+                    lastPlaybackExpectedEndWallMsRef.current > 0 && nowMs > lastPlaybackExpectedEndWallMsRef.current + 3000;
+
+                if (queueEmptyPastScheduled || audioClockPassedEnd || wallClockStalled) {
+                    if (audioSourcesRef.current.size > 0) {
+                        audioSourcesRef.current.forEach((s) => { try { s.stop(); } catch {} });
+                        audioSourcesRef.current.clear();
+                    }
+                    if (wallClockStalled || audioClockPassedEnd) {
+                        nextStartTimeRef.current = 0;
+                    }
+                    lastPlaybackExpectedEndWallMsRef.current = 0;
+                    modelSpeakingRef.current = false;
+                    micCooldownUntilRef.current = Math.max(micCooldownUntilRef.current, nowMs + (isMobileEnv ? 350 : 200));
+                    setIsAiSpeaking(false);
+                }
             }
 
             const isManualMutedTurn =
@@ -838,8 +936,10 @@ const ChatView: React.FC = () => {
                     bargeInFramesRef.current = 0;
                     shouldPassVoice = false;
                 } else {
-                    // Allow intentional loud close-mic barge-in only after sustained speech (~500ms)
-                    const bargeInThreshold = Math.max(baseThreshold * 8, ambientNoiseShield ? 0.045 : 0.03);
+                    // Mobile speaker-to-mic spacing is closer, so require firmer sustained voice for barge-in
+                    const bargeInThreshold = isMobileEnv
+                        ? Math.max(baseThreshold * 10, ambientNoiseShield ? 0.06 : 0.04)
+                        : Math.max(baseThreshold * 8, ambientNoiseShield ? 0.045 : 0.03);
                     if (rms >= bargeInThreshold) {
                         bargeInFramesRef.current += 1;
                     } else {
@@ -852,8 +952,11 @@ const ChatView: React.FC = () => {
                 }
             } else {
                 bargeInFramesRef.current = 0;
-                const idleFloor = ambientNoiseShield ? Math.max(baseThreshold, 0.008) : baseThreshold;
-                const hangoverMs = ambientNoiseShield ? 240 : 160;
+                // Mobile mic AGC amplifies background room noise more strongly than desktop headsets
+                const idleFloor = ambientNoiseShield
+                    ? Math.max(baseThreshold, isMobileEnv ? 0.013 : 0.008)
+                    : baseThreshold;
+                const hangoverMs = ambientNoiseShield ? (isMobileEnv ? 300 : 240) : 160;
                 if (rms >= idleFloor) {
                     voiceHangoverUntilRef.current = nowMs + hangoverMs;
                 }
@@ -868,7 +971,11 @@ const ChatView: React.FC = () => {
             const pcmBlob = createPcmBlob(processedData);
             sessionPromise.then((session) => {
                 if (activeRef.current && setupCompletedRef.current && connectionGenRef.current === gen) {
-                    session.sendRealtimeInput({ audio: pcmBlob });
+                    try {
+                        session.sendRealtimeInput({ audio: pcmBlob });
+                    } catch {
+                        // Ignore transient closed socket writes while tear-down runs
+                    }
                 }
             }).catch(() => {});
         };
@@ -1042,14 +1149,17 @@ const ChatView: React.FC = () => {
                         source.addEventListener('ended', () => {
                             audioSourcesRef.current.delete(source);
                             if (audioSourcesRef.current.size === 0) {
+                                lastPlaybackExpectedEndWallMsRef.current = 0;
                                 modelSpeakingRef.current = false;
-                                micCooldownUntilRef.current = Date.now() + 320;
+                                micCooldownUntilRef.current = Date.now() + (isMobileSessionRef.current ? 450 : 320);
                                 setIsAiSpeaking(false);
                                 rearmManualTurnIfReady();
                             }
                         });
                         source.start(startAt);
                         nextStartTimeRef.current = startAt + audioBuffer.duration;
+                        lastPlaybackExpectedEndWallMsRef.current =
+                            Date.now() + Math.max(0, nextStartTimeRef.current - playCtx.currentTime) * 1000;
                         audioSourcesRef.current.add(source);
                     } catch {
                         // Ignore malformed audio chunk without disrupting stream
@@ -1067,6 +1177,7 @@ const ChatView: React.FC = () => {
             audioSourcesRef.current.forEach(source => { try { source.stop(); } catch {} });
             audioSourcesRef.current.clear();
             nextStartTimeRef.current = 0;
+            lastPlaybackExpectedEndWallMsRef.current = 0;
             modelSpeakingRef.current = false;
             micCooldownUntilRef.current = 0;
             setIsAiSpeaking(false);
@@ -1167,6 +1278,7 @@ const ChatView: React.FC = () => {
         setMicAnalyser(null);
         audioContextRef.current = null;
         nextStartTimeRef.current = 0;
+        lastPlaybackExpectedEndWallMsRef.current = 0;
         modelSpeakingRef.current = false;
         micCooldownUntilRef.current = 0;
         bargeInFramesRef.current = 0;
@@ -1446,7 +1558,10 @@ const ChatView: React.FC = () => {
 
                 {/* Long-Term Memory Management Panel */}
                 {showMemoryPanel && (
-                    <div className="mt-3 p-3.5 bg-background/95 border border-zinc-300 dark:border-zinc-700/80 rounded-xl space-y-4 max-h-[65dvh] overflow-y-auto custom-scrollbar animate-fade-in-up">
+                    <div
+                        className="mt-3 p-3.5 bg-background/95 border border-zinc-300 dark:border-zinc-700/80 rounded-xl space-y-4 max-h-[65dvh] sm:max-h-[72dvh] overflow-y-auto overscroll-contain touch-pan-y pr-1 custom-scrollbar animate-fade-in-up"
+                        style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
                             <div>
                                 <span className="text-xs text-content font-bold">🧠 小家人的長期記憶庫</span>
@@ -1701,7 +1816,10 @@ const ChatView: React.FC = () => {
 
                 {/* Location Panel */}
                 {showLocationPanel && (
-                    <div className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-2.5 animate-fade-in-up">
+                    <div
+                        className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-2.5 max-h-[65dvh] sm:max-h-[72dvh] overflow-y-auto overscroll-contain touch-pan-y pr-1 custom-scrollbar animate-fade-in-up"
+                        style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
                         <div className="flex items-center justify-between gap-2">
                             <span className="text-xs text-content font-semibold">📍 位置與在地網路查詢設定</span>
                             {userLocation && (
@@ -1792,7 +1910,10 @@ const ChatView: React.FC = () => {
 
                 {/* Voice & Persona Selection Panel */}
                 {showVoicePanel && (
-                    <div className="mt-3 p-3.5 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3.5 animate-fade-in-up">
+                    <div
+                        className="mt-3 p-3.5 pb-4 bg-background/90 border border-zinc-300 dark:border-zinc-700/70 rounded-xl space-y-3.5 max-h-[68dvh] sm:max-h-[75dvh] overflow-y-auto overscroll-contain touch-pan-y pr-1 custom-scrollbar animate-fade-in-up"
+                        style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
                         <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                                 <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
@@ -1808,7 +1929,7 @@ const ChatView: React.FC = () => {
                                 onSelect={(voice) => updateVoiceConfig({ voiceName: voice })}
                                 accent="purple"
                                 columnsClass="grid-cols-2 sm:grid-cols-3"
-                                maxHeightClass="max-h-52"
+                                maxHeightClass="max-h-36 sm:max-h-52"
                             />
                         </div>
 
@@ -2151,6 +2272,7 @@ const ChatView: React.FC = () => {
                                 audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
                                 audioSourcesRef.current.clear();
                                 nextStartTimeRef.current = 0;
+                                lastPlaybackExpectedEndWallMsRef.current = 0;
                                 modelSpeakingRef.current = false;
                                 micCooldownUntilRef.current = Date.now() + 250;
                                 setIsAiSpeaking(false);

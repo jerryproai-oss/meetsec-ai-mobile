@@ -88,7 +88,10 @@ const VoicePickerGrid: React.FC<VoicePickerGridProps> = ({
             </div>
 
             {/* Scrollable Grid */}
-            <div className={`grid ${columnsClass} gap-1.5 ${maxHeightClass} overflow-y-auto pr-1 custom-scrollbar`}>
+            <div
+                className={`grid ${columnsClass} gap-1.5 ${maxHeightClass} overflow-y-auto overscroll-contain touch-pan-y pr-1 custom-scrollbar`}
+                style={{ WebkitOverflowScrolling: 'touch' }}
+            >
                 {filteredVoices.map((v) => {
                     const isSelected = selectedVoice === v.name;
                     return (
