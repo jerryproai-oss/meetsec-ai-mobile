@@ -46,6 +46,56 @@ export async function decodeAudioData(
   return buffer;
 }
 
+/**
+ * Synchronously decodes raw little-endian PCM-16 audio bytes into an AudioBuffer,
+ * carrying over any split odd byte across WebSocket chunks so 16-bit alignment
+ * never shifts and produces static/buzzing artifacts.
+ */
+export function decodePcm16Sync(
+  chunk: Uint8Array,
+  ctx: AudioContext,
+  sampleRate = 24000,
+  numChannels = 1,
+  carryOverRef?: { current: Uint8Array | null },
+  applyBurstFadeIn = false
+): AudioBuffer | null {
+  let bytes = chunk;
+  if (carryOverRef?.current && carryOverRef.current.byteLength > 0) {
+    const combined = new Uint8Array(carryOverRef.current.byteLength + chunk.byteLength);
+    combined.set(carryOverRef.current, 0);
+    combined.set(chunk, carryOverRef.current.byteLength);
+    bytes = combined;
+    carryOverRef.current = null;
+  }
+
+  const usableByteLen = bytes.byteLength - (bytes.byteLength % 2);
+  if (carryOverRef && bytes.byteLength > usableByteLen) {
+    carryOverRef.current = bytes.slice(usableByteLen);
+  }
+
+  const totalSamples = Math.floor(usableByteLen / 2);
+  const frameCount = Math.floor(totalSamples / numChannels);
+  if (frameCount <= 0) return null;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, usableByteLen);
+  const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
+
+  for (let channel = 0; channel < numChannels; channel++) {
+    const channelData = buffer.getChannelData(channel);
+    for (let i = 0; i < frameCount; i++) {
+      const sampleIndex = i * numChannels + channel;
+      channelData[i] = view.getInt16(sampleIndex * 2, true) / 32768.0;
+    }
+    if (applyBurstFadeIn) {
+      const fadeSamples = Math.min(48, frameCount);
+      for (let i = 0; i < fadeSamples; i++) {
+        channelData[i] *= i / fadeSamples;
+      }
+    }
+  }
+  return buffer;
+}
+
 export interface AudioData {
   data: string;
   mimeType: string;

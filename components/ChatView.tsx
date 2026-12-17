@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { ActivityHandling, EndSensitivity, GoogleGenAI, LiveServerMessage, Modality, StartSensitivity } from '@google/genai';
-import { createPcmBlob, base64ToBytes, decodeAudioData, downsampleBuffer, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
+import { createPcmBlob, base64ToBytes, decodePcm16Sync, downsampleBuffer, requestMicrophoneStream, connectSilentAudioSink } from '../utils/audioUtils';
 import { parseApiKeys, getLiveModelCandidates, isAudioConfigUnsupportedError } from '../utils/liveHelpers';
 import { UserLocation, TAIWAN_QUICK_LOCATIONS, loadUserLocation, saveUserLocation, detectCurrentLocation, applyManualLocation } from '../utils/locationUtils';
 import { runWithGeminiFallback } from '../utils/geminiRetry';
@@ -199,6 +199,9 @@ const ChatView: React.FC = () => {
     const userStoppedRef = useRef(false);
     const connectionGenRef = useRef(0);
     const audioContextRef = useRef<AudioContext | null>(null);
+    const playbackContextRef = useRef<AudioContext | null>(null);
+    const playbackGainRef = useRef<GainNode | null>(null);
+    const trailingPcmByteRef = useRef<Uint8Array | null>(null);
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
     const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
@@ -514,6 +517,37 @@ const ChatView: React.FC = () => {
                 }
             };
 
+            // Dedicated 24kHz playback context eliminates 24k->48k chunk-boundary resampling glitches
+            let playCtx = playbackContextRef.current;
+            if (!playCtx || playCtx.state === 'closed') {
+                const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+                try {
+                    playCtx = new AudioCtx({ sampleRate: 24000, latencyHint: 'interactive' });
+                } catch {
+                    try {
+                        playCtx = new AudioCtx();
+                    } catch {
+                        playCtx = ctx;
+                    }
+                }
+            }
+            if (playCtx.state === 'suspended') {
+                await playCtx.resume().catch(() => {});
+            }
+            if (playCtx !== ctx) {
+                playCtx.onstatechange = () => {
+                    if (activeRef.current && playCtx && playCtx.state !== 'running' && playCtx.state !== 'closed' && document.visibilityState === 'visible') {
+                        playCtx.resume().catch(() => {});
+                    }
+                };
+            }
+            playbackContextRef.current = playCtx;
+            const gainNode = playCtx.createGain();
+            gainNode.gain.value = 0.94; // Leave ~0.5dB headroom against 0 dBFS DAC clipping
+            gainNode.connect(playCtx.destination);
+            playbackGainRef.current = gainNode;
+            trailingPcmByteRef.current = null;
+
             await acquireMicLeaseReady('chat-live');
             const stream = await requestMicrophoneStream(settings.selectedMicrophoneId);
             if (userStoppedRef.current) {
@@ -777,11 +811,12 @@ const ChatView: React.FC = () => {
             const nowMs = Date.now();
 
             // Watchdog: never allow mic to remain permanently locked if no audio buffer or decode is active
+            const activePlayCtx = playbackContextRef.current || audioContextRef.current;
             if (
                 modelSpeakingRef.current &&
                 audioSourcesRef.current.size === 0 &&
                 pendingDecodesRef.current === 0 &&
-                (!audioContextRef.current || audioContextRef.current.currentTime >= nextStartTimeRef.current + 0.25)
+                (!activePlayCtx || activePlayCtx.currentTime >= nextStartTimeRef.current + 0.25)
             ) {
                 modelSpeakingRef.current = false;
                 setIsAiSpeaking(false);
@@ -941,6 +976,7 @@ const ChatView: React.FC = () => {
         // Turn complete — finalize messages
         if (message.serverContent?.turnComplete) {
             mutedTurnRef.current = false;
+            trailingPcmByteRef.current = null;
             turnCompletedForCurrentReplyRef.current = true;
             setHasPendingUserSpeech(false);
             setIsWaitingManualReply(false);
@@ -960,57 +996,72 @@ const ChatView: React.FC = () => {
             rearmManualTurnIfReady();
         }
 
-        // Play audio
-        const base64Audio = message.serverContent?.modelTurn?.parts?.find((p: any) => p?.inlineData?.data)?.inlineData?.data;
-        if (base64Audio && audioContextRef.current && !mutedTurnRef.current) {
-            setHasPendingUserSpeech(false);
-            setIsWaitingManualReply(false);
-            turnCompletedForCurrentReplyRef.current = false;
-            const ctx = audioContextRef.current;
-            if (ctx.state === 'suspended') {
-                void ctx.resume();
-            }
+        // Play ALL audio parts synchronously with 16-bit odd-byte carryover & 50ms jitter lead
+        const parts = message.serverContent?.modelTurn?.parts;
+        const playCtx = playbackContextRef.current || audioContextRef.current;
+        if (parts && parts.length > 0 && playCtx && (playCtx.state as AudioContextState) !== 'closed' && !mutedTurnRef.current) {
+            const audioParts = parts.filter((p: any) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0);
+            if (audioParts.length > 0) {
+                setHasPendingUserSpeech(false);
+                setIsWaitingManualReply(false);
+                turnCompletedForCurrentReplyRef.current = false;
+                if (playCtx.state === 'suspended') {
+                    void playCtx.resume();
+                }
 
-            pendingDecodesRef.current += 1;
-            const audioBytes = base64ToBytes(base64Audio);
-            decodeAudioData(audioBytes, ctx, 24000, 1)
-                .then(audioBuffer => {
-                    if (!activeRef.current || (ctx.state as AudioContextState) === 'closed') return;
-                    if (audioBuffer.length === 0 || audioBuffer.duration <= 0) return;
+                const destNode: AudioNode = playbackGainRef.current || playCtx.destination;
 
-                    modelSpeakingRef.current = true;
-                    setIsAiSpeaking(true);
-                    const startAt = Math.max(nextStartTimeRef.current, ctx.currentTime);
-                    const source = ctx.createBufferSource();
-                    source.buffer = audioBuffer;
-                    source.connect(ctx.destination);
-                    source.addEventListener('ended', () => {
-                        audioSourcesRef.current.delete(source);
-                        if (audioSourcesRef.current.size === 0 && pendingDecodesRef.current === 0) {
-                            modelSpeakingRef.current = false;
-                            micCooldownUntilRef.current = Date.now() + 320;
-                            setIsAiSpeaking(false);
-                            rearmManualTurnIfReady();
+                for (const part of audioParts) {
+                    const mime = String(part.inlineData?.mimeType || '');
+                    const rateMatch = mime.match(/rate=(\d+)/i);
+                    const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
+                    const isBurstStart = nextStartTimeRef.current <= playCtx.currentTime + 0.005;
+
+                    try {
+                        const audioBytes = base64ToBytes(part.inlineData.data);
+                        const audioBuffer = decodePcm16Sync(
+                            audioBytes,
+                            playCtx,
+                            sampleRate,
+                            1,
+                            trailingPcmByteRef,
+                            isBurstStart
+                        );
+                        if (!audioBuffer || !activeRef.current || (playCtx.state as AudioContextState) === 'closed') {
+                            continue;
                         }
-                    });
-                    source.start(startAt);
-                    nextStartTimeRef.current = startAt + audioBuffer.duration;
-                    audioSourcesRef.current.add(source);
-                })
-                .catch(() => {})
-                .finally(() => {
-                    pendingDecodesRef.current = Math.max(0, pendingDecodesRef.current - 1);
-                    if (pendingDecodesRef.current === 0 && audioSourcesRef.current.size === 0) {
-                        modelSpeakingRef.current = false;
-                        setIsAiSpeaking(false);
-                        rearmManualTurnIfReady();
+
+                        modelSpeakingRef.current = true;
+                        setIsAiSpeaking(true);
+                        const startAt = isBurstStart
+                            ? playCtx.currentTime + 0.05
+                            : nextStartTimeRef.current;
+                        const source = playCtx.createBufferSource();
+                        source.buffer = audioBuffer;
+                        source.connect(destNode);
+                        source.addEventListener('ended', () => {
+                            audioSourcesRef.current.delete(source);
+                            if (audioSourcesRef.current.size === 0) {
+                                modelSpeakingRef.current = false;
+                                micCooldownUntilRef.current = Date.now() + 320;
+                                setIsAiSpeaking(false);
+                                rearmManualTurnIfReady();
+                            }
+                        });
+                        source.start(startAt);
+                        nextStartTimeRef.current = startAt + audioBuffer.duration;
+                        audioSourcesRef.current.add(source);
+                    } catch {
+                        // Ignore malformed audio chunk without disrupting stream
                     }
-                });
+                }
+            }
         }
 
         // Interrupted — stop audio playback but PRESERVE the content already spoken
         if (message.serverContent?.interrupted) {
             mutedTurnRef.current = false;
+            trailingPcmByteRef.current = null;
             pendingDecodesRef.current = 0;
             turnCompletedForCurrentReplyRef.current = true;
             audioSourcesRef.current.forEach(source => { try { source.stop(); } catch {} });
@@ -1094,6 +1145,16 @@ const ChatView: React.FC = () => {
         analyserRef.current?.disconnect();
         audioSourcesRef.current.forEach(s => { try { s.stop(); } catch {} });
         audioSourcesRef.current.clear();
+        if (playbackGainRef.current) {
+            try { playbackGainRef.current.disconnect(); } catch {}
+            playbackGainRef.current = null;
+        }
+        if (playbackContextRef.current && playbackContextRef.current !== audioContextRef.current && playbackContextRef.current.state !== 'closed') {
+            playbackContextRef.current.onstatechange = null;
+            playbackContextRef.current.close().catch(() => {});
+        }
+        playbackContextRef.current = null;
+        trailingPcmByteRef.current = null;
         if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
             audioContextRef.current.onstatechange = null;
             audioContextRef.current.close().catch(() => {});
